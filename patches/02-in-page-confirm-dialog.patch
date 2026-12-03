@@ -1,0 +1,165 @@
+--- a/core/modules/widgets/navigator.js
++++ b/core/modules/widgets/navigator.js
+@@ -190,7 +190,7 @@
+ 		return self.wiki.isShadowTiddler(title) && !self.wiki.tiddlerExists(title);
+ 	}
+ 	function confirmEditShadow(title) {
+-		return win.confirm($tw.language.getString(
++		return self.confirmEvent(event,"Edit","Confirm edit",$tw.language.getString(
+ 			"ConfirmEditShadowTiddler",
+ 			{variables:
+ 				{title: title}
+@@ -213,6 +213,17 @@
+ 		this.saveStoryList(storyList);
+ 		return false;
+ 	}
++};
++
++// Resume the original synchronous event only after the in-page decision.
++NavigatorWidget.prototype.confirmEvent = function(event,kind,label,message) {
++    if(event.dopameConfirmed === kind) return true;
++    var self = this;
++    $tw.utils.confirmDialog(message,label).then(function(accepted) {
++        if(accepted) self["handle" + kind + "TiddlerEvent"](
++            $tw.utils.extend({},event,{dopameConfirmed: kind}));
++    });
++    return false;
+ };
+ 
+ // Delete a tiddler
+@@ -234,14 +245,10 @@
+ 		confirmationTitle = title;
+ 	}
+ 	// Seek confirmation
+-	if(((originalTitle && this.wiki.getTiddler(originalTitle)) || (tiddler && ((tiddler.fields.text || "") !== ""))) && !win.confirm($tw.language.getString(
+-		"ConfirmDeleteTiddler",
+-		{variables:
+-					{title: confirmationTitle}
+-		}
+-	))) {
+-		return false;
+-	}
++	if(!this.confirmEvent(event,"Delete","Confirm delete",$tw.language.getString(
++        "ConfirmDeleteTiddler",{variables: {title: confirmationTitle}}))) {
++        return false;
++    }
+ 	// Delete the original tiddler
+ 	if(originalTitle) {
+ 		if(originalTiddler) {
+@@ -315,7 +322,7 @@
+ 			var isRename = draftOf !== draftTitle,
+ 				isConfirmed = true;
+ 			if(isRename && this.wiki.tiddlerExists(draftTitle)) {
+-				isConfirmed = win.confirm($tw.language.getString(
++				isConfirmed = this.confirmEvent(event,"Save","Confirm overwrite",$tw.language.getString(
+ 					"ConfirmOverwriteTiddler",
+ 					{variables:
+ 						{title: draftTitle}
+@@ -375,7 +382,7 @@
+ 			originalTiddler = this.wiki.getTiddler(originalTitle),
+ 			storyList = this.getStoryList();
+ 		if(this.wiki.isDraftModified(draftTitle)) {
+-			isConfirmed = win.confirm($tw.language.getString(
++			isConfirmed = this.confirmEvent(event,"Cancel","Discard changes",$tw.language.getString(
+ 				"ConfirmCancelTiddler",
+ 				{variables:
+ 					{title: draftTitle}
+--- a/core/modules/widgets/action-confirm.js
++++ b/core/modules/widgets/action-confirm.js
+@@ -58,7 +58,11 @@
+ 		handled = true,
+ 		win = event && event.event && event.event.view ? event.event.view : window;
+ 	if(this.prompt) {
+-		invokeActions = win.confirm(this.message);
++		var self = this;
++        $tw.utils.confirmDialog(this.message).then(function(accepted) {
++            if(accepted) self.invokeActions(triggeringWidget,event);
++        });
++        return true;
+ 	}
+ 	if(invokeActions) {
+ 		handled = this.invokeActions(triggeringWidget,event);
+--- a/core/modules/startup/password.js
++++ b/core/modules/startup/password.js
+@@ -33,9 +33,10 @@
+ 	});
+ 	$tw.rootWidget.addEventListener("tm-clear-password",function(event) {
+ 		if($tw.browser) {
+-			if(!confirm($tw.language.getString("Encryption/ConfirmClearPassword"))) {
+-				return;
+-			}
++			$tw.utils.confirmDialog($tw.language.getString("Encryption/ConfirmClearPassword")).then(function(accepted) {
++                if(accepted) $tw.crypto.setPassword(null);
++            });
++            return;
+ 		}
+ 		$tw.crypto.setPassword(null);
+ 	});
+--- /dev/null
++++ b/core/modules/utils/dom/confirm-dialog.js
+@@ -0,0 +1,65 @@
++/*\
++title: $:/core/modules/utils/dom/confirm-dialog.js
++type: application/javascript
++module-type: utils
++\*/
++"use strict";
++
++exports.confirmDialog = function(message,confirmLabel) {
++    return new Promise(function(resolve) {
++        var previous = document.activeElement,
++            backdrop = document.createElement("div"),
++            panel = document.createElement("div"),
++            heading = document.createElement("h2"),
++            text = document.createElement("p"),
++            controls = document.createElement("div"),
++            cancel = document.createElement("button"),
++            accept = document.createElement("button");
++        backdrop.className = "dopame-backdrop";
++        backdrop.style.top = window.scrollY + "px";
++        var oldOverflow = document.body.style.overflow;
++        document.body.style.overflow = "hidden";
++        panel.className = "dopame-dialog";
++        panel.setAttribute("role","dialog");
++        panel.setAttribute("aria-modal","true");
++        panel.setAttribute("aria-label",confirmLabel || "Confirm action");
++        heading.textContent = confirmLabel || "Confirm action";
++        text.textContent = message;
++        controls.className = "dopame-dialog-controls";
++        cancel.textContent = "Cancel";
++        accept.textContent = confirmLabel || "Confirm";
++        accept.className = "dopame-primary";
++        cancel.type = accept.type = "button";
++        controls.appendChild(cancel);
++        controls.appendChild(accept);
++        panel.appendChild(heading);
++        panel.appendChild(text);
++        panel.appendChild(controls);
++        backdrop.appendChild(panel);
++        var siblings = Array.prototype.map.call(document.body.children,function(node) {
++            var wasInert = node.inert;
++            node.inert = true;
++            return {node: node, wasInert: wasInert};
++        });
++        document.body.appendChild(backdrop);
++        function done(value) {
++            document.removeEventListener("keydown",onKey,true);
++            backdrop.remove();
++            document.body.style.overflow = oldOverflow;
++            siblings.forEach(function(item) { item.node.inert = item.wasInert; });
++            if(previous && previous.isConnected) previous.focus();
++            resolve(value);
++        }
++        function onKey(event) {
++            if(event.key === "Escape") { event.preventDefault(); done(false); }
++            if(event.key === "Tab") {
++                event.preventDefault();
++                (document.activeElement === cancel ? accept : cancel).focus();
++            }
++        }
++        cancel.onclick = function() { done(false); };
++        accept.onclick = function() { done(true); };
++        document.addEventListener("keydown",onKey,true);
++        cancel.focus();
++    });
++};

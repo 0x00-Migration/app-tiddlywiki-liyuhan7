@@ -1,0 +1,5 @@
+[
+  {"title":"$:/config/SyncPollingInterval","text":"3000"},
+  {"title":"$:/config/SyncDisableLazyLoading","text":"yes"},
+  {"title":"$:/config/AutoSave","text":"no"}
+]

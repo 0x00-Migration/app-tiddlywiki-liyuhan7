@@ -1,0 +1,55 @@
+--- a/core-server/server/server.js
++++ b/core-server/server/server.js
+@@ -357,7 +357,7 @@
+ 	host = host || this.get("host");
+ 	prefix = prefix || this.get("path-prefix") || "";
+ 	// Check for the port being a string and look it up as an environment variable
+-	if(parseInt(port,10).toString() !== port) {
++	if(parseInt(port,10).toString() !== String(port)) {
+ 		port = process.env[port] || 8080;
+ 	}
+ 	// Warn if required plugins are missing
+@@ -381,13 +381,17 @@
+ 	}
+ 	// Display the port number after we've started listening (the port number might have been specified as zero, in which case we will get an assigned port)
+ 	server.on("listening",function() {
+-		var address = server.address(),
+-			url = self.protocol + "://" + (address.family === "IPv6" ? "[" + address.address + "]" : address.address) + ":" + address.port + prefix;
++		var address = server.address();
++		if(!address || typeof address === "string") {
++			$tw.utils.log("Serving through acde application channel","brown/orange");
++			return;
++		}
++		var url = self.protocol + "://" + (address.family === "IPv6" ? "[" + address.address + "]" : address.address) + ":" + address.port + prefix;
+ 		$tw.utils.log("Serving on " + url,"brown/orange");
+ 		$tw.utils.log("(press ctrl-C to exit)","red");
+ 	});
+ 	// Listen
+-	return server.listen(port,host);
++	return server.listen(Number(port),host);
+ };
+ 
+ exports.Server = Server;
+--- a/core-server/server/routes/get-index.js
++++ b/core-server/server/routes/get-index.js
+@@ -8,7 +8,7 @@
+ \*/
+ "use strict";
+ 
+-exports.methods = ["GET"];
++exports.methods = ["GET","HEAD","OPTIONS"];
+ 
+ exports.path = /^\/$/;
+ 
+@@ -17,6 +17,11 @@
+ };
+ 
+ exports.handler = function(request,response,state) {
++    if(request.method === "HEAD" || request.method === "OPTIONS") {
++        response.writeHead(200,{"Content-Type":"text/html","Allow":"GET, HEAD, OPTIONS"});
++        response.end();
++        return;
++    }
+ 	var text = state.wiki.renderTiddler(state.server.get("root-render-type"),state.server.get("root-tiddler")),
+ 		responseHeaders = {
+ 			"Content-Type": state.server.get("root-serve-type")

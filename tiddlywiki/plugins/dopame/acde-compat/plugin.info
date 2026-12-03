@@ -1,0 +1,10 @@
+{
+  "title": "$:/plugins/dopame/acde-compat",
+  "name": "Dopame desktop integration",
+  "description": "Desktop actions, synchronisation and backups",
+  "author": "liyuhan7",
+  "version": "1.0.0",
+  "core-version": ">=5.4.1",
+  "plugin-type": "plugin",
+  "license": "BSD-3-Clause"
+}

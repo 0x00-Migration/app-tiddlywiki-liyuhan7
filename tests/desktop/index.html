@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><title>TiddlyWiki acceptance desktop</title>
+<style>html,body{margin:0;height:100%;background:#dce6ef;font:14px system-ui;color:#304b63}nav{padding:14px}button{padding:8px 16px}</style>
+</head><body><nav aria-label="Applications"><button id="launch">TiddlyWiki</button></nav>
+<script type="module">
+import { apps } from 'acde:apps'
+document.getElementById('launch').onclick = () => apps.open('tiddlywiki')
+await apps.open('tiddlywiki')
+</script></body></html>

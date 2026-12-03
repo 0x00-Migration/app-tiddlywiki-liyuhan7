@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="TiddlyWiki">
+  <defs>
+    <linearGradient id="tw-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4e79d8"/>
+      <stop offset="100%" stop-color="#2d4fa3"/>
+    </linearGradient>
+    <linearGradient id="tw-card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#edf2fc"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#tw-bg)"/>
+  <rect x="26" y="24" width="76" height="80" rx="12" fill="url(#tw-card)" opacity="0.96"/>
+  <rect x="38" y="38" width="52" height="9" rx="4.5" fill="#2d4fa3"/>
+  <rect x="38" y="55" width="38" height="7" rx="3.5" fill="#6b8ed8"/>
+  <rect x="38" y="69" width="46" height="7" rx="3.5" fill="#8ca8e4"/>
+  <circle cx="88" cy="86" r="14" fill="#22a06b"/>
+  <path d="M82 86l4 4 8-8" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

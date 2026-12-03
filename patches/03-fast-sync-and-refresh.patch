@@ -1,0 +1,23 @@
+--- a/core/modules/syncer.js
++++ b/core/modules/syncer.js
+@@ -25,7 +25,7 @@
+ Syncer.prototype.throttleInterval = 1 * 1000; // Defer saving tiddlers if they've changed in the last 1s...
+ Syncer.prototype.errorRetryInterval = 5 * 1000; // Interval to retry after an error
+ Syncer.prototype.fallbackInterval = 10 * 1000; // Unless the task is older than 10s
+-Syncer.prototype.pollTimerInterval = 60 * 1000; // Interval for polling for changes from the adaptor
++Syncer.prototype.pollTimerInterval = 3 * 1000; // Interval for polling for changes from the adaptor
+ 
+ /*
+ Instantiate the syncer with the following options:
+--- a/plugins/tiddlywiki/tiddlyweb/save-wiki-button.tid
++++ b/plugins/tiddlywiki/tiddlyweb/save-wiki-button.tid
+@@ -7,7 +7,8 @@
+ \define config-title()
+ $:/config/PageControlButtons/Visibility/$(listItem)$
+ \end
+-<$button popup=<<qualify "$:/state/popup/save-wiki">> tooltip="Status of synchronisation with server" aria-label="Server status" class=<<tv-config-toolbar-class>> selectedClass="tc-selected">
++<$button popup=<<qualify "$:/state/popup/save-wiki">> tooltip="Status of synchronisation with server" aria-label="Server status / sync now" class=<<tv-config-toolbar-class>> selectedClass="tc-selected">
++<$action-sendmessage $message="tm-server-refresh"/>
+ <span class="tc-dirty-indicator">
+ <%if [<tv-config-toolbar-icons>match[yes]] %>
+ {{$:/plugins/tiddlywiki/tiddlyweb/icon/cloud}}

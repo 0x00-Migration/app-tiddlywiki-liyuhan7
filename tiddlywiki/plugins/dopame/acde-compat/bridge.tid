@@ -1,0 +1,4 @@
+title: $:/plugins/dopame/acde-compat/bridge
+tags: $:/tags/RawMarkup
+
+<script type="module" src="/dopame-bridge.js"></script>

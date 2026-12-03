@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Run in an ephemeral ubuntu:24.04 container: /src read-only, /out writable.
+set -euo pipefail
+exec > >(tee "${CI_LOG:-/out/ci.log}") 2>&1
+set -x
+export PATH="$HOME/.bun/bin:$HOME/.acdev/bin:$PATH"
+if [ "${1:-}" != '--build-only' ]; then
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl unzip xz-utils zstd git \
+  libfontconfig1 libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libglib2.0-0t64 libpipewire-0.3-0t64
+# Same pinned Bun binary, from Oven's official npm distribution.
+mkdir -p /tmp/bun-npm "$HOME/.bun/bin"
+curl -fsSL --retry 3 https://registry.npmjs.org/@oven/bun-linux-x64/-/bun-linux-x64-1.4.5.tgz -o /tmp/bun-npm.tgz
+tar -xzf /tmp/bun-npm.tgz -C /tmp/bun-npm
+install -m 755 /tmp/bun-npm/package/bin/bun "$HOME/.bun/bin/bun"
+export PATH="$HOME/.bun/bin:$HOME/.acdev/bin:$PATH"
+test "$(bun --version)" = '1.4.5'
+export ACDEV_VERSION=0.1.3
+curl -fsSL https://pkgs.dopame.ai/acdev/install.sh | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
+acdev --version
+mkdir -p /work
+tar -C /src --exclude='./.git' --exclude='./node_modules' --exclude='./local' --exclude='./.acde' --exclude='./.acde.next' --exclude='./tests/desktop/.acde' -cf - . | tar -C /work -xf -
+fi
+test "$(bun --version)" = '1.4.5'
+acdev --version
+cd /work
+bun install
+cp bun.lock /out/bun.lock
+# These are the template CI steps, in the same order and with its pinned CLI.
+bun install --frozen-lockfile
+acdev check --platform linux
+acdev build
+bun scripts/finalize-package.mjs
+cp .acde/package.json /out/package.json
+bun -e '
+const fs=require("fs"),assert=require("assert/strict");
+const base=".acde/backend/tiddlywiki";
+const dirs=["core","core-server","plugins","themes","boot","editions/server","languages"];
+const counts=Object.fromEntries(dirs.map(dir=>{assert(fs.statSync(`${base}/${dir}`).isDirectory());return[dir,fs.readdirSync(`${base}/${dir}`,{recursive:true}).length]}));
+assert(fs.existsSync(`${base}/package.json`));assert(fs.existsSync(`${base}/tiddlywiki.js`));
+const manifest=JSON.parse(fs.readFileSync(".acde/package.json","utf8"));
+const actions=manifest.acde.apps.find(app=>app.id==="tiddlywiki").actions;
+assert.equal(actions.length,5);
+fs.writeFileSync("/out/packaging.json",JSON.stringify({counts,actions:actions.map(a=>a.name)},null,2));
+'
+tar -czf /out/acde-linux.tar.gz -C .acde .
+mkdir -p /tmp/tiddlywiki-sockets /tmp/tiddlywiki-data
+ACDE_APP_DATA=/tmp/tiddlywiki-data ACDE_APP_SOCKETS=/tmp/tiddlywiki-sockets PORT=8080 \
+  bun --preload ./.acde/backend/acde-listen.js .acde/backend/server.js > /out/linux-backend.log 2>&1 &
+backend_pid=$!
+trap 'kill "$backend_pid" 2>/dev/null || true' EXIT
+for attempt in $(seq 1 100); do
+  if curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock http://localhost/status > /out/linux-status.json 2>/dev/null; then break; fi
+  sleep 0.1
+done
+grep -q '5.4.1' /out/linux-status.json
+test -f /tmp/tiddlywiki-data/tiddlywiki.info
+test -d /tmp/tiddlywiki-data/tiddlers
+curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock -X PUT \
+  -H 'X-Requested-With: TiddlyWiki' -H 'Content-Type: application/json' \
+  -d '{"title":"Linux CI smoke","text":"Persistent on Linux","tags":["CI"]}' \
+  http://localhost/recipes/default/tiddlers/Linux%20CI%20smoke
+curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock http://localhost/api/dopame/flush
+test -f '/tmp/tiddlywiki-data/tiddlers/Linux CI smoke.tid'
+curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock -X DELETE \
+  -H 'X-Requested-With: TiddlyWiki' http://localhost/bags/default/tiddlers/Linux%20CI%20smoke
+curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock http://localhost/api/dopame/flush
+test ! -f '/tmp/tiddlywiki-data/tiddlers/Linux CI smoke.tid'
+printf '\nCI_REHEARSAL_PASS\n'

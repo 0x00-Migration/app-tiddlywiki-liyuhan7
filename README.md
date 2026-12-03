@@ -1,0 +1,75 @@
+# TiddlyWiki for Dopame OS
+
+## 原项目
+- **地址**：<https://github.com/TiddlyWiki/TiddlyWiki5>（原 `Jermolene/TiddlyWiki5`）
+- **版本**：`v5.4.1`（commit `d391595836e2aead565480763f9bf9eb52e29e75`，Node.js 服务器版）
+- **许可证**：`BSD-3-Clause`（原文保留于根目录 [LICENSE](LICENSE)）
+
+## 改了什么
+所有相对干净上游 `v5.4.1` 的源码改动均存放在 [patches/](patches/) 并已应用至 `tiddlywiki/`：
+
+- **适配 Dopame 通道监听与启动探测**（[01-server-acde-listen.patch](patches/01-server-acde-listen.patch)）：将监听端口转为数值并兼容 `server.address()` 返回 AF_UNIX 路径字符串或空值；让根路径 `/` 响应 `HEAD`/`OPTIONS` 探测，避免启动阶段产生 404。
+- **替换全部原生 `confirm()` 为页内无障碍确认弹窗**（[02-in-page-confirm-dialog.patch](patches/02-in-page-confirm-dialog.patch)）：Dopame `libacde` 中 `window.confirm()` 恒返回 `false`，导致删除条目等操作失效；将删除、覆盖保存、编辑影子条目、放弃编辑、`action-confirm` 与清除密码统一改为页内 `role="dialog"` 弹窗（支持 `Escape` 取消、`Tab` 焦点循环与焦点恢复）。
+- **加快多窗口同步并支持一键拉取**（[03-fast-sync-and-refresh.patch](patches/03-fast-sync-and-refresh.patch)）：将 `Syncer.pollTimerInterval` 从 60 秒缩短至 3 秒，点击侧栏云同步按钮（`Server status / sync now`）时立即发送 `tm-server-refresh` 从服务端拉取更新。
+- **改用页面内 `<textarea>` 正文编辑器**（[04-page-text-editor.patch](patches/04-page-text-editor.patch)）：`libacde` 不支持同步写入新建 `iframe` 文档，会导致新建条目报错；改为在主文档内直接渲染 `<textarea>`，保留原版工具栏与编辑事件。
+- **标签胶囊语义化**（[05-accessible-tags.patch](patches/05-accessible-tags.patch)）：将 `TagTemplate.tid` 中的标签元素由 `span` 改为原生 `button`，使总管和键盘用户可直接按语义角色点击筛选。
+- **平台接入与打包补全**：
+  - [server.js](server.js)：通过 `import.meta.url` 相对定位随包分发的完整 `tiddlywiki/` 目录（含 `core`、`core-server`、`plugins`、`themes`、`boot`、`languages`、`editions/server`），在 `$ACDE_APP_DATA` 根目录初始化并运行服务器版。
+  - [acde.config.jsonc](acde.config.jsonc)：配置 `entry: "/"`、`multiple: true`、`capabilities: { openFiles: true, open: ["tiddlywiki"] }`、`backend.files: ["tiddlywiki"]` 及 5 项 `actions`。
+  - [tiddlywiki/plugins/dopame/acde-compat/](tiddlywiki/plugins/dopame/acde-compat/) 与 [public/dopame-bridge.js](public/dopame-bridge.js)：注入侧栏快捷工具条、跨窗口同步通知、外链 `acde:open` 接管、统计与备份接口（`/api/dopame/stats|export|flush`）、编辑器无障碍名称及 `acde:actions` 处理器。
+  - [scripts/finalize-package.mjs](scripts/finalize-package.mjs) 与 [.github/workflows/check.yml](.github/workflows/check.yml)：CI 模板锁定 `acdev 0.1.3` 构建时会忽略 `backend.files` 并省略 `actions`，因此在 `acdev build` 后追加 `bun scripts/finalize-package.mjs` 按 `acde.config.jsonc` 补全产物；使用 `acdev 1.2.3` 时原生支持上述字段。
+
+## 服务
+- **随包带的**：
+  - **TiddlyWiki5** `v5.4.1` Node.js 服务器及全部运行资源（`tiddlywiki/`），由 [server.js](server.js) 拉起，应用的所有窗口共用同一个后端进程。
+  - **通信方式**：后端按 `process.env.PORT || 8080` 监听（`acde.config.jsonc` 配置 `port: 8080`），在 Linux / Dopame OS 下由 `acde-listen.js` 接管映射为 **`$ACDE_APP_SOCKETS/8080.sock`**（AF_UNIX 套接字；Windows Node.js 开发环境走 acdev 私有 fd 通道），前端通过同源请求通信，不开放宿主机 TCP 端口。
+  - **数据持久化**：首次启动从 `editions/server/tiddlywiki.info` 复制配置到 `$ACDE_APP_DATA/tiddlywiki.info`（启用 `tiddlywiki/tiddlyweb`、`tiddlywiki/filesystem`、`tiddlywiki/highlight`），条目与二进制图片直接存于 `$ACDE_APP_DATA/tiddlers/`（`.tid`、独立图片文件及 `.meta`），已有数据不会被覆盖。
+- **现场安装的**：无外部数据库或第三方服务依赖。
+- **构建命令**：
+  ```sh
+  bun install --frozen-lockfile
+  acdev check --platform linux
+  acdev build
+  bun scripts/finalize-package.mjs   # acdev 0.1.3 构建后补齐 backend.files 与 actions
+  ```
+
+## 核心功能怎么验
+1. **打开即为服务器版维基**：启动应用 → 直接进入原版维基，侧栏显示云形 `Server status / sync now` 同步状态按钮（非单文件版下载保存按钮）。
+2. **新建、编辑、删除条目及 `.tid` 同步**：点击 `new tiddler`，填写标题、正文与标签后保存 → 同步状态显示已保存，`$ACDE_APP_DATA/tiddlers/` 生成对应 `.tid`；再次编辑保存 → 文件内容更新；点击删除弹出页内确认框，点 `Cancel` 保留条目与文件，再点 `Confirm delete` → 界面与磁盘 `.tid` 同步删除。
+3. **两个窗口同步**：点击侧栏 `New window` 打开窗口 B，在窗口 A 新建条目并保存 → 窗口 B 自动（跨窗通知或 3 秒轮询）或点击云同步按钮后立即出现该条目。
+4. **拖入图片与重启持久化**：将图片拖入维基窗口并点击 `Import` → 图片作为独立文件及 `.meta` 保存在 `$ACDE_APP_DATA/tiddlers/`；关闭全部窗口并重启应用，搜索并打开该图片条目 → 图片正常显示。
+5. **按标签查看与全文搜索**：在侧栏 `More → Tags` 点击标签按钮 → 展开该标签下对应条目；在 `Search tiddlers` 输入正文关键词 → 列出匹配项，点击可打开查看正文。
+
+![服务器版维基与桌面快捷栏](docs/screenshots/wiki.png)
+![页内删除确认弹窗](docs/screenshots/delete-confirmation.png)
+![重启后图片持久化](docs/screenshots/restart-persistence.png)
+
+## 新功能
+- **桌面同步与多窗口快捷栏**：用途：在侧栏顶部集中提供手动立即同步与一键新开同应用窗口，配合跨窗口保存通知与窗口激活自动同步，降低多窗口编辑操作成本。→ 验证步骤：点击 `New window` 打开第二个独立窗口；在窗口 A 保存条目后观察窗口 B 自动刷新，或点击 `Sync now` 看到状态栏提示 `Sync requested`。
+- **统计与一键 JSON 备份面板**：用途：汇总当前普通条目数、标签数、图片/媒体数与 `tiddlers/` 磁盘占用，并通过系统文件选择器导出包含图片完整数据的 JSON 备份（不含 `$:/` 系统配置与草稿）。→ 验证步骤：点击侧栏 `Stats & backup` 查看各项计数；点击 `Export JSON backup` 选择保存位置，状态提示 `Backup saved: ...` 且生成可解析的 JSON 备份文件。
+
+![统计与备份面板](docs/screenshots/stats-backup.png)
+
+## 总管
+- **总管能操作**：
+  - [public/dopame-bridge.js](public/dopame-bridge.js) 为原版核心输入框补充可读无障碍名称：`Search tiddlers`（搜索框）、`Tiddler title`（标题）、`Tiddler content`（正文）、`Add tag`（添加标签）。
+  - 侧栏工具条提供 `role="toolbar"`（`Wiki desktop tools`）及语义按钮 `Sync now`、`New window`、`Stats & backup`；同步状态按钮命名为 `Server status / sync now`；标签胶囊为原生 `button`。
+  - 页内确认弹窗与统计备份面板均采用 `role="dialog"`、`aria-modal="true"` 及明确按钮名（`Confirm delete`、`Cancel`、`Close`、`Export JSON backup`）。
+- **总管能调用**（在 [acde.config.jsonc](acde.config.jsonc) 声明并由 [public/dopame-bridge.js](public/dopame-bridge.js) 通过 `acde:actions` 注册，需支持 `acde:actions` 的运行时如 `acdev 1.2.3`；仅操作非 `$:/` 普通条目，写操作等待服务端落盘完成后返回）：
+  - `list_tiddlers`：列出普通条目（可选 `tag`、`limit`）。
+  - `get_tiddler`：按精确 `title` 读取条目正文、标签与字段。
+  - `save_tiddler`：新建或更新条目并持久化（`title`，可选 `text`、`tags`、`type`、`openInStory`）。
+  - `delete_tiddler`：按精确 `title` 删除条目与磁盘文件并更新页面。
+  - `search_tiddlers`：按 `query` 搜索标题、正文与标签（可选 `tag`、`limit`）。
+  - 调用示例：
+    ```sh
+    echo '{"title":"桌面笔记","text":"正文关键词","tags":["Dopame"]}' | acdev action tiddlywiki save_tiddler -
+    echo '{"tag":"Dopame"}' | acdev action tiddlywiki list_tiddlers -
+    echo '{"title":"桌面笔记"}' | acdev action tiddlywiki get_tiddler -
+    echo '{"query":"正文关键词"}' | acdev action tiddlywiki search_tiddlers -
+    echo '{"title":"桌面笔记"}' | acdev action tiddlywiki delete_tiddler -
+    ```
+
+## AI 工具
+- **OpenAI Codex**：上游源码分析、兼容补丁编写、Dopame 接入实现、双轮验收与 Linux CI 预演。
+- **Antigravity**：任务拆解、交付核查与文档整理。
