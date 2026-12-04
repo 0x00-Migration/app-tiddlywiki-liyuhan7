@@ -6,6 +6,10 @@ module-type: utils
 "use strict";
 
 exports.confirmDialog = function(message,confirmLabel) {
+    var chinese = $tw.wiki.getTiddlerText("$:/language","").indexOf("zh-Hans") !== -1,
+        labels = {"Confirm delete":"确认删除","Confirm overwrite":"确认覆盖",
+            "Confirm edit":"确认编辑","Discard changes":"放弃更改"},
+        label = chinese ? (labels[confirmLabel] || confirmLabel || "确认操作") : (confirmLabel || "Confirm action");
     return new Promise(function(resolve) {
         var previous = document.activeElement,
             backdrop = document.createElement("div"),
@@ -22,12 +26,12 @@ exports.confirmDialog = function(message,confirmLabel) {
         panel.className = "dopame-dialog";
         panel.setAttribute("role","dialog");
         panel.setAttribute("aria-modal","true");
-        panel.setAttribute("aria-label",confirmLabel || "Confirm action");
-        heading.textContent = confirmLabel || "Confirm action";
+        panel.setAttribute("aria-label",label);
+        heading.textContent = label;
         text.textContent = message;
         controls.className = "dopame-dialog-controls";
-        cancel.textContent = "Cancel";
-        accept.textContent = confirmLabel || "Confirm";
+        cancel.textContent = chinese ? "取消" : "Cancel";
+        accept.textContent = confirmLabel ? label : (chinese ? "确认" : "Confirm");
         accept.className = "dopame-primary";
         cancel.type = accept.type = "button";
         controls.appendChild(cancel);

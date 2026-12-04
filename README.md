@@ -9,16 +9,24 @@
 所有相对干净上游 `v5.4.1` 的源码改动均存放在 [patches/](patches/) 并已应用至 `tiddlywiki/`：
 
 - **适配 Dopame 通道监听与启动探测**（[01-server-acde-listen.patch](patches/01-server-acde-listen.patch)）：将监听端口转为数值并兼容 `server.address()` 返回 AF_UNIX 路径字符串或空值；让根路径 `/` 响应 `HEAD`/`OPTIONS` 探测，避免启动阶段产生 404。
-- **替换全部原生 `confirm()` 为页内无障碍确认弹窗**（[02-in-page-confirm-dialog.patch](patches/02-in-page-confirm-dialog.patch)）：Dopame `libacde` 中 `window.confirm()` 恒返回 `false`，导致删除条目等操作失效；将删除、覆盖保存、编辑影子条目、放弃编辑、`action-confirm` 与清除密码统一改为页内 `role="dialog"` 弹窗（支持 `Escape` 取消、`Tab` 焦点循环与焦点恢复）。
+- **替换全部原生 `confirm()` 为页内无障碍确认弹窗**（[02-in-page-confirm-dialog.patch](patches/02-in-page-confirm-dialog.patch)）：Dopame `libacde` 中 `window.confirm()` 恒返回 `false`，导致删除条目等操作失效；将删除、覆盖保存、编辑影子条目、放弃编辑、`action-confirm` 与清除密码统一改为页内 `role="dialog"` 弹窗（支持 `Escape` 取消、`Tab` 焦点循环与焦点恢复）。标题与确认、取消按钮跟随当前语言切换，例如 `Confirm delete / 确认删除`、`Confirm overwrite / 确认覆盖`、`Discard changes / 放弃更改`。
 - **加快多窗口同步并支持一键拉取**（[03-fast-sync-and-refresh.patch](patches/03-fast-sync-and-refresh.patch)）：将 `Syncer.pollTimerInterval` 从 60 秒缩短至 3 秒，点击侧栏云同步按钮（`Server status / sync now`）时立即发送 `tm-server-refresh` 从服务端拉取更新。
 - **改用页面内 `<textarea>` 正文编辑器**（[04-page-text-editor.patch](patches/04-page-text-editor.patch)）：`libacde` 不支持同步写入新建 `iframe` 文档，会导致新建条目报错；改为在主文档内直接渲染 `<textarea>`，保留原版工具栏与编辑事件。
 - **标签胶囊语义化**（[05-accessible-tags.patch](patches/05-accessible-tags.patch)）：将 `TagTemplate.tid` 中的标签元素由 `span` 改为原生 `button`，使总管和键盘用户可直接按语义角色点击筛选。
 - **标签下拉分组与编辑区排版修正**（[06-tag-picker-dropdown.patch](patches/06-tag-picker-dropdown.patch) 与 [tiddlywiki/plugins/dopame/acde-compat/styles.tid](tiddlywiki/plugins/dopame/acde-compat/styles.tid)）：为标签下拉列表补充 `User tags / System tags` 分组标题与统一空状态样式，柔和化下拉分隔线，并针对 `libacde` 表单控件基线偏移与默认宽度过宽问题，用 Flex 布局对齐标签区、Type 选择器、字段表、新增字段行与侧栏搜索栏。
+- **中文开始页与服务器版一致**（[07-server-getting-started-zh.patch](patches/07-server-getting-started-zh.patch)，仅改 `languages/zh-Hans/GettingStarted.tid`）：官方中文包的通用开始页包含设置表单，会覆盖服务器插件的同步入门页；将其替换为 [tiddlywiki/plugins/tiddlywiki/tiddlyweb/GettingStarted.tid](tiddlywiki/plugins/tiddlywiki/tiddlyweb/GettingStarted.tid) 的同结构译文，保留欢迎段落、简介链接、同步标题、两个图标与四步操作说明。
+- **侧栏主标签与文案刷新对齐**（[styles.tid](tiddlywiki/plugins/dopame/acde-compat/styles.tid) 与 [public/dopame-bridge.js](public/dopame-bridge.js)）：侧栏主标签条改用局部 Flex 布局，使 `libacde` 中按钮可见区域与命中区域一致；双语刷新改为仅在属性值变化时写入，减少重复布局更新。
 - **平台接入与打包补全**：
   - [server.js](server.js)：通过 `import.meta.url` 相对定位随包分发的完整 `tiddlywiki/` 目录（含 `core`、`core-server`、`plugins`、`themes`、`boot`、`languages`、`editions/server`），在 `$ACDE_APP_DATA` 根目录初始化并运行服务器版。
   - [acde.config.jsonc](acde.config.jsonc)：配置 `entry: "/"`、`multiple: true`、`capabilities: { openFiles: true, open: ["tiddlywiki"] }`、`backend.files: ["tiddlywiki"]` 及 5 项 `actions`。
   - [tiddlywiki/plugins/dopame/acde-compat/](tiddlywiki/plugins/dopame/acde-compat/) 与 [public/dopame-bridge.js](public/dopame-bridge.js)：注入侧栏快捷工具条、跨窗口同步通知、外链 `acde:open` 接管、统计与备份接口（`/api/dopame/stats|export|flush`）、编辑器无障碍名称及 `acde:actions` 处理器。
   - [scripts/finalize-package.mjs](scripts/finalize-package.mjs) 与 [.github/workflows/check.yml](.github/workflows/check.yml)：CI 模板锁定 `acdev 0.1.3` 构建时会忽略 `backend.files` 并省略 `actions`，因此在 `acdev build` 后追加 `bun scripts/finalize-package.mjs` 按 `acde.config.jsonc` 补全产物；使用 `acdev 1.2.3` 时原生支持上述字段。
+- **官方中英文语言切换与跨用户开发路径**：`server.js` 自动加载随包的 `languages/zh-Hans`，并保留 `+languages/zh-Hans` 启动参数；由于上游 `v5.4.1` 不解析两段式语言参数，同时通过 `import.meta.url` 相对目录生成语言包路径供启动器加载。集成插件提供英文默认值，用户已有的 `$:/language` 条目优先；切换只更新该配置条目，沿用服务器同步与持久化。[scripts/acdev-local.mjs](scripts/acdev-local.mjs) 使用 `os.homedir()` 查找 `.acdev/current/lib/acdev/dist/cli.js`，也可由 `ACDEV_CLI` 指定入口。
+- **可重复验收**：
+  - [scripts/verify-patches.mjs](scripts/verify-patches.mjs)：从固定上游提交下载所需原文件，逐一检查 `01` 至 `07` 补丁；`node scripts/verify-patches.mjs` 可在 Node.js 下运行。
+  - `npm run test:acceptance`：执行英文、中文双轮交互、双窗口同步、图片与语言完整重启持久化及五项 actions；数据独立存于 `node_modules/.tiddlywiki-acceptance/`，仅重置此验收目录，证据输出到被忽略的 `local/acceptance-bilingual/`。
+  - Windows 验收使用 Node.js 和 npm，运行期间临时切换包管理器，退出后恢复 `package.json` 与 `bun.lock`，无需安装 Bun。
+  - [scripts/ci-rehearsal.sh](scripts/ci-rehearsal.sh)：Linux 预演在一次性 Ubuntu 24.04 容器中执行，补充七份补丁检查与 Unix socket 语言持久化冒烟。
 
 ## 服务
 - **随包带的**：
@@ -46,6 +54,7 @@
 ![重启后图片持久化](docs/screenshots/restart-persistence.png)
 
 ## 新功能
+- **一键中英文切换**：用途：默认保留英文界面，按需切换官方简体中文维基界面及桌面扩展工具条、状态提示、编辑器无障碍名称、删除确认和统计备份弹窗。→ 验证步骤：全新数据目录启动时看到英文及 `中文` 按钮；点击 `中文` 后看到 `立即同步`、`新开窗口`、`统计与备份` 与 `English`，原版新增、编辑和删除按钮也显示中文；在第二个窗口观察语言自动同步，在统计弹窗导出 JSON 并检查中文结果提示；删除条目检查 `确认删除 / 取消`；关闭全部窗口并 `acdev stop` 后重启仍为中文，点击 `English` 恢复英文。语言选择保存到 `$ACDE_APP_DATA/tiddlers/` 中标题为 `$:/language` 的 `.tid` 文件，已有条目与图片保持原样。
 - **桌面同步与多窗口快捷栏**：用途：在侧栏顶部集中提供手动立即同步与一键新开同应用窗口，配合跨窗口保存通知与窗口激活自动同步，降低多窗口编辑操作成本。→ 验证步骤：点击 `New window` 打开第二个独立窗口；在窗口 A 保存条目后观察窗口 B 自动刷新，或点击 `Sync now` 看到状态栏提示 `Sync requested`。
 - **统计与一键 JSON 备份面板**：用途：汇总当前普通条目数、标签数、图片/媒体数与 `tiddlers/` 磁盘占用，并通过系统文件选择器导出包含图片完整数据的 JSON 备份（不含 `$:/` 系统配置与草稿）。→ 验证步骤：点击侧栏 `Stats & backup` 查看各项计数；点击 `Export JSON backup` 选择保存位置，状态提示 `Backup saved: ...` 且生成可解析的 JSON 备份文件。
 
@@ -56,6 +65,7 @@
   - [public/dopame-bridge.js](public/dopame-bridge.js) 为原版核心输入框补充可读无障碍名称：`Search tiddlers`（搜索框）、`Tiddler title`（标题）、`Tiddler content`（正文）、`Add tag`（添加标签）。
   - 侧栏工具条提供 `role="toolbar"`（`Wiki desktop tools`）及语义按钮 `Sync now`、`New window`、`Stats & backup`；同步状态按钮命名为 `Server status / sync now`；标签胶囊为原生 `button`。
   - 页内确认弹窗与统计备份面板均采用 `role="dialog"`、`aria-modal="true"` 及明确按钮名（`Confirm delete`、`Cancel`、`Close`、`Export JSON backup`）。
+  - 语言按钮在英文模式下的名称为 `Switch to Simplified Chinese`（可见文字 `中文`），中文模式下为 `切换为英文`（可见文字 `English`）。英文模式沿用原有全部英文无障碍名称；中文模式提供 `搜索条目`、`条目标题`、`条目正文`、`添加标签` 及对应中文工具按钮名称。
 - **总管能调用**（在 [acde.config.jsonc](acde.config.jsonc) 声明并由 [public/dopame-bridge.js](public/dopame-bridge.js) 通过 `acde:actions` 注册，需支持 `acde:actions` 的运行时如 `acdev 1.2.3`；仅操作非 `$:/` 普通条目，写操作等待服务端落盘完成后返回）：
   - `list_tiddlers`：列出普通条目（可选 `tag`、`limit`）。
   - `get_tiddler`：按精确 `title` 读取条目正文、标签与字段。

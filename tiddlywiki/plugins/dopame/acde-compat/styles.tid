@@ -19,6 +19,29 @@ type: text/css
 .dopame-stat strong { display: block; font-size: 28px; color: #244b6e; }
 .dopame-stat span { font-size: 13px; color: #567080; }
 
+.dopame-toolbar button[data-dopame="language"] { min-width: 44px; white-space: nowrap; }
+.dopame-dialog-controls { flex-wrap: wrap; }
+
+/* Explicit flex boxes keep libacde's painted tabs and pointer hit areas aligned. */
+.tc-sidebar-tabs-main > .tc-tab-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: stretch;
+	gap: 4px;
+	margin-bottom: 0;
+}
+.tc-sidebar-tabs-main > .tc-tab-buttons > button[role="tab"] {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	min-width: 44px;
+	min-height: 30px;
+	margin: 0;
+	padding: 4px 8px;
+	line-height: 1.25;
+}
+
 /* libacde layout alignment fixes for form controls, tag picker, and edit rows */
 .tc-tiddler-frame input:not([type="checkbox"]):not([type="radio"]),
 .tc-tiddler-frame select,

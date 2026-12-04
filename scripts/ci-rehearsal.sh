@@ -29,6 +29,7 @@ bun install
 cp bun.lock /out/bun.lock
 # These are the template CI steps, in the same order and with its pinned CLI.
 bun install --frozen-lockfile
+bun scripts/verify-patches.mjs
 acdev check --platform linux
 acdev build
 bun scripts/finalize-package.mjs
@@ -45,6 +46,9 @@ assert.equal(actions.length,5);
 fs.writeFileSync("/out/packaging.json",JSON.stringify({counts,actions:actions.map(a=>a.name)},null,2));
 '
 tar -czf /out/acde-linux.tar.gz -C .acde .
+# The Unix socket smoke must bypass any proxy used to download the toolchain.
+export NO_PROXY="${NO_PROXY:+$NO_PROXY,}localhost,127.0.0.1,::1"
+export no_proxy="$NO_PROXY"
 mkdir -p /tmp/tiddlywiki-sockets /tmp/tiddlywiki-data
 ACDE_APP_DATA=/tmp/tiddlywiki-data ACDE_APP_SOCKETS=/tmp/tiddlywiki-sockets PORT=8080 \
   bun --preload ./.acde/backend/acde-listen.js .acde/backend/server.js > /out/linux-backend.log 2>&1 &
@@ -57,6 +61,12 @@ done
 grep -q '5.4.1' /out/linux-status.json
 test -f /tmp/tiddlywiki-data/tiddlywiki.info
 test -d /tmp/tiddlywiki-data/tiddlers
+curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock \
+  'http://localhost/recipes/default/tiddlers/%24%3A%2Flanguages%2Fzh-Hans' > /out/linux-language-pack.json
+bun -e 'const t=await Bun.file("/out/linux-language-pack.json").json(); if(t.title!=="$:/languages/zh-Hans") throw new Error("Chinese language pack missing")'
+curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock \
+  'http://localhost/recipes/default/tiddlers/%24%3A%2Flanguage' > /out/linux-language-cold.json
+bun -e 'const t=await Bun.file("/out/linux-language-cold.json").json(); if(t.text!=="$:/languages/en-GB") throw new Error("Cold-start language must be English")'
 curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock -X PUT \
   -H 'X-Requested-With: TiddlyWiki' -H 'Content-Type: application/json' \
   -d '{"title":"Linux CI smoke","text":"Persistent on Linux","tags":["CI"]}' \
@@ -67,4 +77,22 @@ curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock -X DELETE \
   -H 'X-Requested-With: TiddlyWiki' http://localhost/bags/default/tiddlers/Linux%20CI%20smoke
 curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock http://localhost/api/dopame/flush
 test ! -f '/tmp/tiddlywiki-data/tiddlers/Linux CI smoke.tid'
+curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock -X PUT \
+  -H 'X-Requested-With: TiddlyWiki' -H 'Content-Type: application/json' \
+  -d '{"title":"$:/language","text":"$:/languages/zh-Hans"}' \
+  'http://localhost/recipes/default/tiddlers/%24%3A%2Flanguage'
+curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock http://localhost/api/dopame/flush
+grep -rlF '$:/languages/zh-Hans' /tmp/tiddlywiki-data/tiddlers/ > /out/linux-language-disk.txt
+kill "$backend_pid"
+wait "$backend_pid" || true
+rm -f /tmp/tiddlywiki-sockets/8080.sock
+ACDE_APP_DATA=/tmp/tiddlywiki-data ACDE_APP_SOCKETS=/tmp/tiddlywiki-sockets PORT=8080 \
+  bun --preload ./.acde/backend/acde-listen.js .acde/backend/server.js > /out/linux-backend-restart.log 2>&1 &
+backend_pid=$!
+for attempt in $(seq 1 100); do
+  if curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock \
+    'http://localhost/recipes/default/tiddlers/%24%3A%2Flanguage' > /out/linux-language-restart.json 2>/dev/null; then break; fi
+  sleep 0.1
+done
+bun -e 'const t=await Bun.file("/out/linux-language-restart.json").json(); if(t.text!=="$:/languages/zh-Hans") throw new Error("Language did not survive restart")'
 printf '\nCI_REHEARSAL_PASS\n'

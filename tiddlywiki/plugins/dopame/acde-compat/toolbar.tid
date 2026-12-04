@@ -6,5 +6,6 @@ list-before: $:/core/ui/SideBarSegments/search
 <button type="button" data-dopame="sync" aria-label="Sync now">Sync now</button>
 <button type="button" data-dopame="window" aria-label="New window">New window</button>
 <button type="button" data-dopame="stats" aria-label="Stats and backup">Stats &amp; backup</button>
+<button type="button" data-dopame="language" aria-label="Switch to Simplified Chinese" lang="zh-Hans">中文</button>
 </div>
 <div id="dopame-status" role="status" aria-live="polite"></div>

@@ -2,12 +2,13 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 // node_modules is excluded by acdev's source watcher; wiki writes must not reload the app.
-const local = path.join(root, 'node_modules', '.tiddlywiki-local')
-const cli = process.env.ACDEV_CLI || 'C:/Users/24125/.acdev/current/lib/acdev/dist/cli.js'
+const local = path.join(root, 'node_modules', process.env.ACDEV_LOCAL_PROFILE || '.tiddlywiki-local')
+const cli = process.env.ACDEV_CLI || path.join(os.homedir(), '.acdev', 'current', 'lib', 'acdev', 'dist', 'cli.js')
 const env = {...process.env, XDG_DATA_HOME:path.join(local,'data'), XDG_STATE_HOME:path.join(local,'state'),
   XDG_CONFIG_HOME:path.join(local,'config'), XDG_CACHE_HOME:path.join(local,'cache'),
   XDG_RUNTIME_DIR:path.join(local,'runtime'), ACDE_STORAGE:path.join(local,'storage'),

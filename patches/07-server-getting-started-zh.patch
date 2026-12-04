@@ -1,0 +1,32 @@
+--- a/languages/zh-Hans/GettingStarted.tid
++++ b/languages/zh-Hans/GettingStarted.tid
+@@ -1,19 +1,16 @@
+ title: GettingStarted
+-
+-\define lingo-base() $:/language/ControlPanel/Basics/
++tags: $:/tags/GettingStarted
++caption: 第 1 步<br>同步
+ 
+ 欢迎来到 ~TiddlyWiki 和 ~TiddlyWiki 社区
+ 
+-开始在 ~TiddlyWiki 中存储重要信息之前，确保能够可靠地保存更改很重要。详情见 https://tiddlywiki.com/#GettingStarted
+-
+-!! 设置此 ~TiddlyWiki
++访问 https://tiddlywiki.com/，了解 ~TiddlyWiki 的用途与功能。
+ 
+-<div class="tc-control-panel">
++! 将更改同步到服务器
+ 
+-|tc-table-no-border tc-first-col-min-width tc-first-link-nowrap|k
+-| <$link to="$:/SiteTitle"><<lingo Title/Prompt>></$link>|<$edit-text tiddler="$:/SiteTitle" default="" tag="input"/> |
+-| <$link to="$:/SiteSubtitle"><<lingo Subtitle/Prompt>></$link>|<$edit-text tiddler="$:/SiteSubtitle" default="" tag="input"/> |
+-|^ <$link to="$:/DefaultTiddlers"><<lingo DefaultTiddlers/Prompt>></$link><br><<lingo DefaultTiddlers/TopHint>>|<$edit tag="textarea" tiddler="$:/DefaultTiddlers"/><br>//<<lingo DefaultTiddlers/BottomHint>>// |
+-</div>
++开始在 ~TiddlyWiki 中存储重要信息之前，请先确认服务器能够可靠地保存您的更改。
+ 
+-可在[[控制台|$:/ControlPanel]]查看更多选项。
+\ No newline at end of file
++# 点击右侧栏的 {{$:/core/images/new-button}} 按钮，新建一个条目
++# 点击新条目右上角的 {{$:/core/images/done-button}} 按钮，确认保存
++# 检查 ~TiddlyWiki 命令行输出，确认条目已保存
++# 刷新维基页面，确认刚才新建的条目仍然存在

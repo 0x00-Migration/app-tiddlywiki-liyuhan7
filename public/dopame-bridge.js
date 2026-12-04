@@ -7,6 +7,30 @@ const { actions } = await import(actionsModule)
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const pingKey = 'dopame-tiddlywiki-saved'
+const translations = {
+  'Wiki desktop tools':'维基桌面工具', 'Sync now':'立即同步', 'New window':'新开窗口',
+  'Stats & backup':'统计与备份', 'Stats and backup':'统计与备份',
+  'Search tiddlers':'搜索条目', 'Tiddler title':'条目标题', 'Tiddler content':'条目正文', 'Add tag':'添加标签',
+  'Server status / sync now':'服务器状态 / 立即同步', 'Status of synchronisation with server':'服务器同步状态',
+  'Server status':'服务器状态', 'Close':'关闭', 'Export JSON backup':'导出 JSON 备份',
+  'Tiddlers':'条目', 'Tags':'标签', 'Images & media':'图片与媒体', 'Stored data':'存储占用',
+  'Sync requested':'已请求同步', 'New window opened':'已打开新窗口', 'Language saved':'语言设置已保存',
+  'Failed: {0}':'操作失败：{0}', 'Opened in default browser: {0}':'已在默认浏览器打开：{0}',
+  'Backup saved: {0} tiddlers (including image data).':'备份已保存：{0} 个条目（包含图片数据）。',
+  'Backup cancelled.':'已取消备份。', 'Backup failed: {0}':'备份失败：{0}', 'TiddlyWiki JSON':'TiddlyWiki JSON 备份',
+  'User tags':'用户标签', 'System tags':'系统标签'
+}
+const isChinese = () => (window.$tw?.wiki.getTiddlerText('$:/language','') || '').includes('zh-Hans')
+function translate(key, ...values) {
+  return (isChinese() ? translations[key] || key : key).replace(/\{(\d+)\}/g, (_, index) => values[index])
+}
+function text(node, value) {if(node && node.textContent !== value) node.textContent = value}
+function attribute(node, name, value) {if(node.getAttribute(name) !== value) node.setAttribute(name,value)}
+function localise(node, key, ...values) {
+  node.dataset.dopameText = key
+  node.dataset.dopameValues = JSON.stringify(values)
+  text(node,translate(key,...values))
+}
 const tw = async () => {
   for (let i = 0; i < 300; i++) {
     if (window.$tw?.syncer && window.$tw.rootWidget) return window.$tw
@@ -19,13 +43,13 @@ const request = async (url, options) => {
   if (!response.ok) throw new Error(`${response.status} ${url}`)
   return response.json()
 }
-function status(text) {
+function status(key, ...values) {
   const node = document.getElementById('dopame-status')
-  if (node) node.textContent = text
+  if (node) localise(node,key,...values)
 }
 function report(error) {
   console.error('[TiddlyWiki]', error)
-  status(`Failed: ${error.message}`)
+  status('Failed: {0}',error.message)
 }
 async function syncNow() {
   const $tw = await tw()
@@ -121,9 +145,12 @@ async function statsPanel() {
   for (const [label, value] of [['Tiddlers',stats.tiddlers],['Tags',stats.tags],['Images & media',stats.binary],['Stored data',`${(stats.diskBytes/1024).toFixed(1)} KB`]]) {
     const item = document.createElement('div'); item.className = 'dopame-stat'
     const number = document.createElement('strong'); number.textContent = value
-    const text = document.createElement('span'); text.textContent = label
-    item.append(number, text); grid.append(item)
+    const caption = document.createElement('span'); localise(caption,label)
+    item.append(number, caption); grid.append(item)
   }
+  localise(backdrop.querySelector('h2'),'Stats & backup')
+  localise(backdrop.querySelector('[data-close]'),'Close')
+  localise(backdrop.querySelector('[data-backup]'),'Export JSON backup')
   const siblings = [...document.body.children].map(node => ({node, inert: node.inert}))
   siblings.forEach(({node}) => {node.inert = true})
   function close() {
@@ -143,18 +170,19 @@ async function statsPanel() {
     const output = backdrop.querySelector('[role=status]')
     try {
       const file = await showSaveFilePicker({suggestedName: 'tiddlywiki-backup.json',
-        types: [{description:'TiddlyWiki JSON',accept:{'application/json':['.json']}}]})
+        types: [{description:translate('TiddlyWiki JSON'),accept:{'application/json':['.json']}}]})
       await saved()
       const data = await snapshot()
       const writable = await file.createWritable()
       await writable.write(JSON.stringify(data,null,2)); await writable.close()
-      output.textContent = `Backup saved: ${data.length} tiddlers (including image data).`
+      localise(output,'Backup saved: {0} tiddlers (including image data).',data.length)
     } catch(error) {
-      if(error.name === 'AbortError') output.textContent = 'Backup cancelled.'
-      else {output.textContent = `Backup failed: ${error.message}`; console.error(error)}
+      if(error.name === 'AbortError') localise(output,'Backup cancelled.')
+      else {localise(output,'Backup failed: {0}',error.message); console.error(error)}
     }
   }
   document.body.append(backdrop)
+  refreshLanguage()
   document.addEventListener('keydown', key, true)
   buttons[0].focus()
 }
@@ -164,7 +192,15 @@ document.addEventListener('click', event => {
   if (button) {
     const operation = {sync: async () => {await syncNow(); status('Sync requested')},
       window: async () => {const result = await open('tiddlywiki', undefined, {newWindow:true}); status('New window opened'); console.info('New window result', JSON.stringify(result))},
-      stats: statsPanel}[button.dataset.dopame]
+      stats: statsPanel,
+      language: async () => {
+        const $tw = await tw()
+        $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler('$:/language'), {
+          title:'$:/language', text:isChinese() ? '$:/languages/en-GB' : '$:/languages/zh-Hans'
+        },$tw.wiki.getModificationFields()))
+        await saved()
+        status('Language saved')
+      }}[button.dataset.dopame]
     if (operation) operation().catch(report)
   }
   const link = event.target.closest?.('a[href]')
@@ -174,7 +210,7 @@ document.addEventListener('click', event => {
   event.preventDefault(); event.stopPropagation()
   open({kind:'open-link',url:url.href}).then(result => {
     if(result?.error || result?.ok === false) throw new Error(JSON.stringify(result))
-    status(`Opened in default browser: ${url.hostname}`)
+    status('Opened in default browser: {0}',url.hostname)
     console.info('External link result',JSON.stringify({url:url.href,result}))
     document.documentElement.dataset.externalOpenResult = JSON.stringify({url:url.href,result})
   }).catch(report)
@@ -182,6 +218,16 @@ document.addEventListener('click', event => {
 window.addEventListener('storage', event => {if(event.key === pingKey) syncNow().catch(report)})
 appWindow.on('activate', () => syncNow().catch(report))
 const $tw = await tw()
+// The server excludes system tiddlers from polling; synchronise just the language preference.
+const syncadaptor = $tw.syncer.syncadaptor
+const getSkinnyTiddlers = syncadaptor.getSkinnyTiddlers.bind(syncadaptor)
+syncadaptor.getSkinnyTiddlers = callback => getSkinnyTiddlers((error,tiddlers) => {
+  if(error) return callback(error)
+  request(`/recipes/default/tiddlers/${encodeURIComponent('$:/language')}`).then(language => {
+    const preference = syncadaptor.convertTiddlerFromTiddlyWebFormat(language)
+    callback(null,[...tiddlers.filter(t => t.title !== '$:/language'),preference])
+  },callback)
+})
 for (const method of ['saveTiddler','deleteTiddler']) {
   const adaptor = $tw.syncer.syncadaptor, original = adaptor[method].bind(adaptor)
   adaptor[method] = (tiddler, callback, ...rest) => original(tiddler, (error, ...values) => {
@@ -189,13 +235,42 @@ for (const method of ['saveTiddler','deleteTiddler']) {
     callback(error,...values)
   },...rest)
 }
-// Make original editors discoverable without replacing TiddlyWiki's editor widgets.
-function nameEditors() {
-  document.querySelectorAll('input[type=search]').forEach(node => node.setAttribute('aria-label','Search tiddlers'))
-  document.querySelectorAll('input.tc-titlebar').forEach(node => node.setAttribute('aria-label','Tiddler title'))
-  document.querySelectorAll('textarea.tc-edit-texteditor').forEach(node => node.setAttribute('aria-label','Tiddler content'))
-  document.querySelectorAll('.tc-edit-tags input').forEach(node => node.setAttribute('aria-label','Add tag'))
+// Preserve the English automation contract while following the wiki's live language.
+function refreshLanguage() {
+  const chinese = isChinese()
+  attribute(document.documentElement,'lang',chinese ? 'zh-Hans' : 'en-GB')
+  for(const [selector,label] of [
+    ['input[type=search]','Search tiddlers'], ['input.tc-titlebar','Tiddler title'],
+    ['textarea.tc-edit-texteditor','Tiddler content'], ['.tc-edit-tags input','Add tag'],
+    ['.dopame-toolbar','Wiki desktop tools']
+  ]) document.querySelectorAll(selector).forEach(node => attribute(node,'aria-label',translate(label)))
+  document.querySelectorAll('.dopame-dialog[role=dialog]').forEach(node => {
+    if(node.querySelector('[data-backup]')) attribute(node,'aria-label',translate('Stats and backup'))
+  })
+  for(const [kind,caption,label] of [['sync','Sync now','Sync now'],['window','New window','New window'],['stats','Stats & backup','Stats and backup']]) {
+    document.querySelectorAll(`[data-dopame=${kind}]`).forEach(node => {
+      text(node,translate(caption)); attribute(node,'aria-label',translate(label))
+    })
+  }
+  document.querySelectorAll('[data-dopame=language]').forEach(node => {
+    text(node,chinese ? 'English' : '中文')
+    attribute(node,'lang',chinese ? 'en' : 'zh-Hans')
+    attribute(node,'aria-label',chinese ? '切换为英文' : 'Switch to Simplified Chinese')
+  })
+  document.querySelectorAll('button .tc-dirty-indicator').forEach(node => {
+    const button = node.closest('button')
+    attribute(button,'aria-label',translate('Server status / sync now'))
+    attribute(button,'title',translate('Status of synchronisation with server'))
+    text(node.querySelector('.tc-btn-text'),translate('Server status'))
+  })
+  document.querySelectorAll('.tc-tag-picker-heading').forEach(node => {
+    const key = ['User tags','System tags'].find(key => [key,translations[key]].includes(node.textContent))
+    if(key) text(node,translate(key))
+  })
+  document.querySelectorAll('[data-dopame-text]').forEach(node =>
+    text(node,translate(node.dataset.dopameText,...JSON.parse(node.dataset.dopameValues))))
 }
-new MutationObserver(nameEditors).observe(document.body,{childList:true,subtree:true})
-nameEditors()
+new MutationObserver(refreshLanguage).observe(document.body,{childList:true,subtree:true})
+$tw.wiki.addEventListener('change', changes => {if(changes['$:/language']) refreshLanguage()})
+refreshLanguage()
 console.info('Dopame TiddlyWiki bridge ready; five actions registered')

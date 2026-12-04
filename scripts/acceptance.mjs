@@ -7,13 +7,24 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { deflateSync } from 'node:zlib'
 
 const root = fileURLToPath(new URL('../',import.meta.url))
-const runtime = path.join(root,'node_modules/.tiddlywiki-local')
+process.env.ACDEV_LOCAL_PROFILE = '.tiddlywiki-acceptance'
+const runtime = path.join(root,'node_modules',process.env.ACDEV_LOCAL_PROFILE)
 const evidence = path.join(runtime,'evidence')
 fs.mkdirSync(evidence,{recursive:true})
 const data = path.join(runtime,'data/acde/apps/tiddlywiki')
 const transcript = path.join(evidence,'transcript.txt')
 fs.writeFileSync(transcript,`Acceptance started ${new Date().toISOString()}\n`)
 const results = []
+let chinese = false
+let englishWelcomeShape
+const names = {
+  'new tiddler':'添加条目', 'Confirm changes to this tiddler':'确定对此条目的更改',
+  'Delete this tiddler':'删除此条目', 'Tiddler title':'条目标题', 'Tiddler content':'条目正文',
+  'Add tag':'添加标签', 'add':'添加', 'More':'更多', 'Tags':'标签', 'Import':'导入',
+  'Search tiddlers':'搜索条目', 'Sync now':'立即同步', 'New window':'新开窗口',
+  'Server status / sync now':'服务器状态 / 立即同步', 'Stats and backup':'统计与备份',
+  'Export JSON backup':'导出 JSON 备份', 'Close':'关闭', 'Cancel':'取消', 'Confirm delete':'确认删除'
+}
 function log(text) {console.log(text); fs.appendFileSync(transcript,text+'\n')}
 function cli(args,input,allowFail=false) {
   const r = spawnSync(process.execPath,['scripts/acdev-local.mjs',...args],{cwd:root,input,encoding:'utf8',windowsHide:true,timeout:90000,maxBuffer:8*1024*1024})
@@ -25,14 +36,21 @@ function evaluate(expression,web='tiddlywiki#1') {return JSON.parse(cli(['eval',
 function wait(expression,web='tiddlywiki#1',timeout=30000) {return JSON.parse(cli(['wait','eval',web,'-','--timeout',String(timeout)],expression))}
 function tree(win='w1') {return cli(['inspect','--window',win,'--offscreen'])}
 function ref(role,name,win='w1') {
+  if(chinese) name = names[name] || name
   const snapshot = tree(win)
   const line = snapshot.split('\n').find(line => line.includes(`- ${role} "${name}"`))
   assert(line,`Missing ${role} ${name}:\n${snapshot}`)
   return line.match(/\[(w\d+\.\d+)\]/)[1]
 }
-function click(role,name,win='w1') {return cli(['act',ref(role,name,win),'click'])}
+function click(role,name,win='w1') {
+  // TiddlyWiki can replace a tag-picker button between snapshot and click.
+  const args=['act',ref(role,name,win),'click']
+  const result=cli(args,undefined,true)
+  if(result) return result
+  return cli(['act',ref(role,name,win),'click'])
+}
 function edit(title,win='w1') {
-  const selector=`[data-tiddler-title=${JSON.stringify(title)}] button[aria-label="Edit this tiddler"]`
+  const selector=`[data-tiddler-title=${JSON.stringify(title)}] button[aria-label="${chinese ? '编辑此条目' : 'Edit this tiddler'}"]`
   const found=cli(['query',selector,'--window',win])
   const refs=[...found.matchAll(/\[(w\d+\.\d+)\]/g)]
   assert.equal(refs.length,1,found)
@@ -106,22 +124,32 @@ try {
     assert(path.resolve(owned).startsWith(path.resolve(runtime)+path.sep))
     fs.rmSync(owned,{recursive:true,force:true})
   }
+  cli(['check','--platform','linux'])
+  cli(['build'])
+  log('Windows acdev 1.2.3: check --platform linux + build exited 0 on Node.js')
   await start('pass1')
+  assert.equal(evaluate(`$tw.wiki.getTiddlerText('$:/language')`),'$:/languages/en-GB')
+  assert(evaluate(`$tw.wiki.tiddlerExists('$:/languages/zh-Hans')`))
+  assert(tree().includes('button "new tiddler"'))
+  assert(tree().includes('button "Switch to Simplified Chinese"'))
+  log('Cold start: official Chinese pack available; original wiki and desktop UI default to English')
   for (const pass of [1,2]) {
     const title=`Migration Pass ${pass}`,tag=`Migration-${pass}`,keyword=`persist-keyword-${pass}`
     assert(evaluate(`$tw.wiki.getTiddler('$:/plugins/tiddlywiki/tiddlyweb') !== undefined`))
     assert.equal(evaluate('$tw.syncer.pollTimerInterval'),3000)
-    assert(tree().includes('Server status / sync now'))
+    assert(tree().includes(chinese ? names['Server status / sync now'] : 'Server status / sync now'))
     if(pass===1) {
       click('button','New window')
       wait(`!!window.$tw?.syncer`,'tiddlywiki#2')
     }
     log(`Pass ${pass}: two real pages available`)
+    checkSidebarAndWelcome(pass)
     click('button','new tiddler')
     input('textbox','Tiddler title',title)
     input('textbox','Tiddler content',`! Migration notebook\n${keyword}\n[[TiddlyWiki website|https://tiddlywiki.com/]]`)
     input('textbox','Add tag',tag)
     click('button','add')
+    checkEditorLayout(pass)
     click('button','Confirm changes to this tiddler')
     const created=await diskWait(title,keyword);assert(created.text.includes('tags: '+tag))
     wait(`!$tw.syncer.isDirty() && $tw.syncer.numTasksInProgress === 0`)
@@ -188,7 +216,7 @@ try {
     input('searchbox','Search tiddlers','')
     edit(title)
     click('button','Delete this tiddler')
-    assert(tree().includes('dialog "Confirm delete"'))
+    assert(tree().includes(`dialog "${chinese ? '确认删除' : 'Confirm delete'}"`))
     assert(tree().includes(title),'The confirmation must identify the exact target tiddler')
     shot(`pass${pass}-delete-dialog`)
     click('button','Cancel')
@@ -199,29 +227,35 @@ try {
     wait(`!$tw.wiki.tiddlerExists(${JSON.stringify(title)})`)
     log(`Pass ${pass}: UI delete -> Cancel preserves file; confirm removes UI and .tid`)
     cleanErrors(`pass${pass}`)
-    results.push({pass,syncMs,created:created.file,edited:true,deleted:true,image:imageFile,actions:5,errors:0,failedRequests:0})
+    results.push({pass,language:chinese ? 'zh-Hans' : 'en-GB',syncMs,created:created.file,edited:true,deleted:true,image:imageFile,actions:5,errors:0,failedRequests:0})
     if(pass===1) {
+      await switchLanguage(true)
+      await checkBackup('chinese',1)
+      cleanErrors('chinese-extensions')
       await restartAndVerify(pass)
       click('button','New window')
       wait('!!window.$tw?.syncer','tiddlywiki#2')
     }
   }
   // Verify the extension as a real export, not just a download notification.
+  const exported = await checkBackup('chinese-pass2',2)
+  cleanErrors('pass2-extensions')
+  await restartAndVerify(2)
+  click('button','New window')
+  wait('!!window.$tw?.syncer','tiddlywiki#2')
   click('button','Stats and backup')
-  shot('stats-backup')
-  const backup=path.join(evidence,'tiddlywiki-backup.json')
-  cli(['choose','save',backup])
-  click('button','Export JSON backup')
-  wait(`document.querySelector('.dopame-dialog [role=status]').textContent.startsWith('Backup saved:')`)
-  const exported=JSON.parse(fs.readFileSync(backup,'utf8'))
-  assert(exported.some(t=>t.title==='migration-image-1.png'&&t.text))
-  assert(exported.some(t=>t.title==='migration-image-2.png'&&t.text))
-  shot('backup-saved');click('button','Close')
-  // The welcome tiddler's real outbound link goes to the host default browser.
+  await switchLanguage(false,'w2')
+  const liveDialog=tree()
+  for(const caption of ['dialog "Stats and backup"','Tiddlers','Tags','Images & media','Stored data','Export JSON backup','Close'])
+    assert(liveDialog.includes(caption),liveDialog)
+  shot('live-dialog-english-restored')
+  click('button','Close')
+  await checkBackup('english',2)
+  // The English welcome link has a single hit box, suitable for semantic CLI clicks.
   click('link','https://tiddlywiki.com/')
   wait(`!!document.documentElement.dataset.externalOpenResult`)
   log('External open real return: '+evaluate('document.documentElement.dataset.externalOpenResult'))
-  cleanErrors('pass2-extensions')
+  cleanErrors('english-restored')
   await restartAndVerify(2)
   cleanErrors('final-restart')
   fs.writeFileSync(path.join(evidence,'results.json'),JSON.stringify({finished:new Date().toISOString(),results,backupTiddlers:exported.length},null,2))
@@ -230,8 +264,8 @@ try {
   await stop()
   fs.writeFileSync(packagePath,originalPackage)
   if(held) fs.renameSync(heldLock,lock)
-  fs.mkdirSync(path.join(root,'local/acceptance'),{recursive:true})
-  fs.cpSync(evidence,path.join(root,'local/acceptance'),{recursive:true})
+  fs.mkdirSync(path.join(root,'local/acceptance-bilingual'),{recursive:true})
+  fs.cpSync(evidence,path.join(root,'local/acceptance-bilingual'),{recursive:true})
 }
 
 async function requestFlush() {return evaluate(`fetch('/api/dopame/flush').then(r=>r.json())`)}
@@ -241,6 +275,9 @@ async function restartAndVerify(pass) {
   for(const win of windows.reverse()) cli(['act',win,'close'])
   assert(!cli(['webs']).includes('tiddlywiki#'),'Every app window must close before stopping the session')
   await stop(); await start(`restart${pass}`)
+  assert.equal(evaluate(`$tw.wiki.getTiddlerText('$:/language')`),chinese ? '$:/languages/zh-Hans' : '$:/languages/en-GB')
+  assert(tree().includes(chinese ? 'button "切换为英文"' : 'button "Switch to Simplified Chinese"'))
+  log(`Restart ${pass}: language persisted as ${chinese ? 'zh-Hans' : 'en-GB'}`)
   for(let i=1;i<=pass;i++) {
     assert.equal(evaluate(`$tw.wiki.getTiddler('migration-image-${i}.png').fields.type`),'image/png')
     input('searchbox','Search tiddlers',`migration-image-${i}.png`)
@@ -252,4 +289,98 @@ async function restartAndVerify(pass) {
   shot(`restart${pass}-persisted-images`)
   cleanErrors(`restart${pass}`)
   log(`Restart ${pass}: all windows closed + acdev stop + fresh backend; images render and deleted text stays absent`)
+}
+
+async function switchLanguage(toChinese,sourceWindow='w1') {
+  click('button',toChinese ? 'Switch to Simplified Chinese' : '切换为英文',sourceWindow)
+  const selected = toChinese ? '$:/languages/zh-Hans' : '$:/languages/en-GB'
+  wait(`$tw.wiki.getTiddlerText('$:/language') === ${JSON.stringify(selected)} && document.documentElement.lang === '${toChinese ? 'zh-Hans' : 'en-GB'}'`)
+  const started = Date.now()
+  wait(`$tw.wiki.getTiddlerText('$:/language') === ${JSON.stringify(selected)} && document.documentElement.lang === '${toChinese ? 'zh-Hans' : 'en-GB'}'`,'tiddlywiki#2',12000)
+  await diskWait('$:/language',selected)
+  chinese = toChinese
+  for(const win of ['w1','w2']) {
+    const snapshot = tree(win)
+    if(snapshot.includes('- dialog ')) continue // The live stats panel makes its own page inert.
+    for(const [role,name] of [['button','new tiddler'],['button','Sync now'],['button','New window'],['button','Stats and backup'],['searchbox','Search tiddlers']])
+      assert(snapshot.includes(`${role} "${chinese ? names[name] : name}"`),snapshot)
+  }
+  shot(toChinese ? 'language-chinese' : 'language-english-restored')
+  log(`Language ${selected}: UI button -> disk .tid -> B automatically synced in ${Date.now()-started}ms`)
+}
+
+function checkSidebarAndWelcome(pass) {
+  const welcome=evaluate(`(() => {
+    const body=document.querySelector('[data-tiddler-title="GettingStarted"] .tc-tiddler-body');
+    return {shape:Array.from(body.querySelectorAll('*')).map(n=>n.tagName),
+      heading:body.querySelector('h1')?.textContent,
+      steps:body.querySelectorAll('ol > li').length, forms:body.querySelectorAll('input,textarea,table').length};
+  })()`)
+  assert.equal(welcome.steps,4); assert.equal(welcome.forms,0)
+  assert.equal(welcome.heading,chinese ? '将更改同步到服务器' : 'Syncing Changes to the Server')
+  if(chinese) assert.deepEqual(welcome.shape,englishWelcomeShape)
+  else englishWelcomeShape=welcome.shape
+  shot(`pass${pass}-server-welcome`)
+  const hitAreas=evaluate(`Array.from(document.querySelectorAll('.tc-sidebar-tabs-main > .tc-tab-buttons [role=tab]')).map(button=>{
+    const rect=button.getBoundingClientRect();let hits=0;
+    for(const x of [.15,.5,.85]) for(const y of [.15,.5,.85]) {
+      const node=document.elementFromPoint(rect.x+rect.width*x,rect.y+rect.height*y);
+      if(node?.closest('[role=tab]')===button) hits++;
+    }
+    return {name:button.textContent.trim(),width:rect.width,height:rect.height,hits};
+  })`)
+  assert.equal(hitAreas.length,4)
+  for(const area of hitAreas) {assert.equal(area.hits,9,JSON.stringify(area));assert(area.height>=30)}
+  let clicks=0
+  for(let round=0;round<3;round++) for(const name of (chinese ? ['工具','更多','开启','最近'] : ['Tools','More','Open','Recent'])) {
+    // One genuine pointer click per switch; no retries may conceal a missed click.
+    cli(['act',ref('tab',name),'click'])
+    const selected=evaluate(`Array.from(document.querySelectorAll('.tc-sidebar-tabs-main > .tc-tab-buttons [aria-selected=true]')).map(n=>n.textContent.trim())`)
+    assert.deepEqual(selected,[name]);clicks++
+  }
+  fs.writeFileSync(path.join(evidence,`pass${pass}-sidebar-welcome.json`),JSON.stringify({welcome,hitAreas,clicks},null,2))
+  log(`Pass ${pass}: server welcome has four steps and matching layout; sidebar 36/36 hit samples and ${clicks} single-click switches passed`)
+}
+
+function checkEditorLayout(pass) {
+  const found=cli(['query','.tc-edit-tags .tc-btn-dropdown','--window','w1'])
+  const match=found.match(/\[(w\d+\.\d+)\]/); assert(match,found)
+  if(found.includes('[collapsed]')) cli(['act',match[1],'click'])
+  wait(`!!document.querySelector('.tc-block-tags-dropdown .tc-tag-picker-heading')`)
+  const layout=evaluate(`(() => {
+    const dropdown=document.querySelector('.tc-block-tags-dropdown');
+    const box=node=>{const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}};
+    return {headings:Array.from(dropdown.querySelectorAll('.tc-tag-picker-heading')).map(node=>node.textContent),
+      dropdown:box(dropdown), input:box(document.querySelector('.tc-edit-tags input')),
+      add:box(document.querySelector('.tc-add-tag-button button')),
+      typeDisplay:getComputedStyle(document.querySelector('.tc-edit-type-selector-wrapper')).display,
+      fieldDisplay:getComputedStyle(document.querySelector('.tc-edit-field-add')).display};
+  })()`)
+  assert.deepEqual(layout.headings,chinese ? ['用户标签','系统标签'] : ['User tags','System tags'])
+  assert(layout.dropdown.width >= 240 && layout.dropdown.height > 0)
+  assert(layout.input.width > 0 && layout.add.width > 0)
+  assert(Math.abs((layout.input.y+layout.input.height/2)-(layout.add.y+layout.add.height/2)) < 5,JSON.stringify(layout))
+  assert.equal(layout.typeDisplay,'flex'); assert.equal(layout.fieldDisplay,'flex')
+  fs.writeFileSync(path.join(evidence,`pass${pass}-editor-layout.json`),JSON.stringify(layout,null,2))
+  shot(`pass${pass}-tag-dropdown-editor`)
+  const expanded=cli(['query','.tc-edit-tags .tc-btn-dropdown','--window','w1'])
+  cli(['act',expanded.match(/\[(w\d+\.\d+)\]/)[1],'click'])
+  log(`Pass ${pass}: tag dropdown headings visible, tag controls aligned, Type/field rows retain flex layout`)
+}
+
+async function checkBackup(label,images) {
+  click('button','Stats and backup')
+  const snapshot=tree()
+  for(const caption of (chinese ? ['统计与备份','条目','标签','图片与媒体','存储占用','关闭','导出 JSON 备份'] : ['Stats and backup','Tiddlers','Tags','Images & media','Stored data','Close','Export JSON backup']))
+    assert(snapshot.includes(caption),snapshot)
+  const backup=path.join(evidence,`tiddlywiki-backup-${label}.json`)
+  cli(['choose','save',backup]); click('button','Export JSON backup')
+  wait(`document.querySelector('.dopame-dialog [role=status]').textContent.startsWith('${chinese ? '备份已保存：' : 'Backup saved:'}')`)
+  const exported=JSON.parse(fs.readFileSync(backup,'utf8'))
+  for(let i=1;i<=images;i++) assert(exported.some(t=>t.title===`migration-image-${i}.png`&&t.text))
+  shot(`backup-${label}-saved`)
+  cli(['choose','save','--cancel']); click('button','Export JSON backup')
+  wait(`document.querySelector('.dopame-dialog [role=status]').textContent === '${chinese ? '已取消备份。' : 'Backup cancelled.'}'`)
+  click('button','Close')
+  return exported
 }
