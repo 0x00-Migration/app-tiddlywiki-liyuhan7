@@ -18,3 +18,349 @@ type: text/css
 .dopame-stat { background: #f2f6fa; border-radius: 7px; padding: 16px; }
 .dopame-stat strong { display: block; font-size: 28px; color: #244b6e; }
 .dopame-stat span { font-size: 13px; color: #567080; }
+
+/* libacde layout alignment fixes for form controls, tag picker, and edit rows */
+.tc-tiddler-frame input:not([type="checkbox"]):not([type="radio"]),
+.tc-tiddler-frame select,
+.tc-sidebar-scrollable input:not([type="checkbox"]):not([type="radio"]),
+.tc-sidebar-scrollable select {
+	vertical-align: middle;
+}
+
+.tc-block-dropdown hr,
+.tc-drop-down hr {
+	border: 0;
+	border-top: 1px solid #e2e6ea;
+	margin: 6px 0;
+	height: 0;
+}
+
+.tc-block-dropdown.tc-block-tags-dropdown {
+	min-width: 240px;
+	max-height: 300px;
+	overflow-y: auto;
+	padding: 6px 0;
+}
+
+.tc-block-dropdown.tc-block-tags-dropdown .tc-tag-picker-heading {
+	padding: 2px 14px 4px 14px;
+	font-size: 0.85em;
+	font-weight: 600;
+	color: #777;
+}
+
+.tc-block-dropdown.tc-block-tags-dropdown .tc-tag-picker-empty {
+	padding: 4px 14px;
+	font-size: 0.9em;
+	color: #888;
+}
+
+.tc-tiddler-frame .tc-edit-tags {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+}
+
+.tc-tiddler-frame .tc-edit-tags > .tc-tag-label {
+	display: inline-flex;
+	align-items: center;
+	margin: 0;
+	line-height: 1.3;
+}
+
+.tc-tiddler-frame .tc-edit-tags button.tc-remove-tag-button {
+	display: inline-flex;
+	align-items: center;
+	padding: 0 0 0 5px;
+	line-height: 1;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag {
+	display: inline-flex;
+	flex-direction: column;
+	position: relative;
+	flex: 1 1 220px;
+	min-width: 180px;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag-ui {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag .tc-add-tag-name {
+	display: inline-flex;
+	align-items: center;
+	flex: 0 1 220px;
+	min-width: 120px;
+	margin: 0;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag .tc-keyboard {
+	display: flex;
+	align-items: center;
+	width: 100%;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag .tc-add-tag-name input.tc-edit-texteditor {
+	width: 100%;
+	min-width: 0;
+	height: 28px;
+	margin: 0;
+	padding: 3px 6px;
+	background-color: transparent;
+	line-height: 1.3;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag-ui .tc-btn-dropdown {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 28px;
+	width: 24px;
+	margin: 0;
+	flex: 0 0 auto;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag .tc-add-tag-button {
+	display: inline-flex;
+	align-items: center;
+	margin: 0;
+	flex: 0 0 auto;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag .tc-add-tag-button button,
+.tc-tiddler-frame .tc-edit-field-add-button button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 28px;
+	padding: 0 12px;
+	margin: 0;
+	border: 1px solid #bbb;
+	border-radius: 3px;
+	background: #f0f0f0;
+	color: #333;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.tc-tiddler-frame .tc-edit-add-tag .tc-add-tag-button button:hover,
+.tc-tiddler-frame .tc-edit-field-add-button button:hover {
+	background: #e4e4e4;
+	border-color: #999;
+}
+
+.tc-tiddler-frame .tc-edit-type-selector-wrapper {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin: 6px 0;
+}
+
+.tc-tiddler-frame .tc-edit-type-selector-wrapper > em.tc-edit {
+	margin: 0;
+	line-height: 28px;
+	flex: 0 0 auto;
+}
+
+.tc-tiddler-frame .tc-type-selector-dropdown-wrapper {
+	display: inline-flex;
+	flex-direction: column;
+	min-width: 0;
+	flex: 0 1 320px;
+}
+
+.tc-tiddler-frame .tc-type-selector {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.tc-tiddler-frame .tc-type-selector .tc-keyboard {
+	display: flex;
+	align-items: center;
+	flex: 1 1 240px;
+	min-width: 180px;
+}
+
+.tc-tiddler-frame .tc-type-selector-dropdown-wrapper input.tc-edit-typeeditor {
+	width: 100%;
+	min-width: 0;
+	height: 28px;
+	margin: 0;
+	padding: 3px 6px;
+}
+
+.tc-tiddler-frame .tc-type-selector .tc-btn-dropdown,
+.tc-tiddler-frame .tc-type-selector .tc-btn-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 28px;
+	width: 24px;
+	margin: 0;
+	flex: 0 0 auto;
+}
+
+.tc-tiddler-frame .tc-edit-type-dropdown {
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.tc-tiddler-frame .tc-edit-fields td {
+	vertical-align: middle;
+}
+
+.tc-tiddler-frame .tc-edit-fields .tc-edit-field-value input,
+.tc-tiddler-frame .tc-edit-fields .tc-edit-field-value select,
+.tc-tiddler-frame .tc-edit-fields .tc-edit-field-value textarea {
+	display: block;
+	width: 100%;
+	margin: 0;
+	vertical-align: middle;
+}
+
+.tc-tiddler-frame .tc-edit-fields .tc-edit-field-remove button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 24px;
+	width: 24px;
+	vertical-align: middle;
+}
+
+.tc-tiddler-frame .tc-edit-field-add {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.tc-tiddler-frame .tc-edit-field-add > em.tc-edit {
+	margin: 0;
+	line-height: 28px;
+	white-space: nowrap;
+	flex: 0 0 auto;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-name-wrapper {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: 1 1 180px;
+	min-width: 150px;
+	max-width: 260px;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-name-wrapper > .tc-keyboard {
+	display: flex;
+	align-items: center;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-name-wrapper input.tc-edit-texteditor {
+	width: 100%;
+	min-width: 0;
+	height: 28px;
+	margin: 0;
+	padding: 3px 6px;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-name-wrapper > .tc-btn-dropdown {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 28px;
+	width: 24px;
+	margin: 0;
+	flex: 0 0 auto;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-name-wrapper > .tc-block-dropdown {
+	top: 100%;
+	left: 0;
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-value {
+	display: inline-flex;
+	align-items: center;
+	flex: 1 1 180px;
+	min-width: 140px;
+	width: auto;
+	margin: 0;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-value > .tc-keyboard {
+	display: flex;
+	align-items: center;
+	width: 100%;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-value input.tc-edit-texteditor,
+.tc-tiddler-frame .tc-edit-field-add-value input.tc-edit-fieldeditor {
+	width: 100%;
+	min-width: 0;
+	height: 28px;
+	margin: 0;
+	padding: 3px 6px;
+}
+
+.tc-tiddler-frame .tc-edit-field-add-button {
+	display: inline-flex;
+	align-items: center;
+	width: auto;
+	flex: 0 0 auto;
+}
+
+.tc-sidebar-search .tc-search {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding-right: 16px;
+}
+
+.tc-sidebar-search .tc-search > .tc-keyboard,
+.tc-sidebar-search .tc-search form.tc-form-inline,
+.tc-sidebar-search .tc-search form.tc-form-inline > .tc-keyboard {
+	display: flex;
+	align-items: center;
+	flex: 1 1 160px;
+	min-width: 0;
+}
+
+.tc-sidebar-search .tc-search input[type="search"] {
+	width: 100%;
+	min-width: 0;
+	height: 26px;
+	margin: 0;
+	padding: 2px 6px;
+}
+
+.tc-sidebar-search .tc-search .tc-reveal {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: 0 0 auto;
+}
+
+.tc-sidebar-search .tc-search .tc-reveal[hidden] {
+	display: none;
+}
+
+.tc-sidebar-search .tc-search button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}

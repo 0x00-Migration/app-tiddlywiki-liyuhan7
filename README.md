@@ -13,6 +13,7 @@
 - **加快多窗口同步并支持一键拉取**（[03-fast-sync-and-refresh.patch](patches/03-fast-sync-and-refresh.patch)）：将 `Syncer.pollTimerInterval` 从 60 秒缩短至 3 秒，点击侧栏云同步按钮（`Server status / sync now`）时立即发送 `tm-server-refresh` 从服务端拉取更新。
 - **改用页面内 `<textarea>` 正文编辑器**（[04-page-text-editor.patch](patches/04-page-text-editor.patch)）：`libacde` 不支持同步写入新建 `iframe` 文档，会导致新建条目报错；改为在主文档内直接渲染 `<textarea>`，保留原版工具栏与编辑事件。
 - **标签胶囊语义化**（[05-accessible-tags.patch](patches/05-accessible-tags.patch)）：将 `TagTemplate.tid` 中的标签元素由 `span` 改为原生 `button`，使总管和键盘用户可直接按语义角色点击筛选。
+- **标签下拉分组与编辑区排版修正**（[06-tag-picker-dropdown.patch](patches/06-tag-picker-dropdown.patch) 与 [tiddlywiki/plugins/dopame/acde-compat/styles.tid](tiddlywiki/plugins/dopame/acde-compat/styles.tid)）：为标签下拉列表补充 `User tags / System tags` 分组标题与统一空状态样式，柔和化下拉分隔线，并针对 `libacde` 表单控件基线偏移与默认宽度过宽问题，用 Flex 布局对齐标签区、Type 选择器、字段表、新增字段行与侧栏搜索栏。
 - **平台接入与打包补全**：
   - [server.js](server.js)：通过 `import.meta.url` 相对定位随包分发的完整 `tiddlywiki/` 目录（含 `core`、`core-server`、`plugins`、`themes`、`boot`、`languages`、`editions/server`），在 `$ACDE_APP_DATA` 根目录初始化并运行服务器版。
   - [acde.config.jsonc](acde.config.jsonc)：配置 `entry: "/"`、`multiple: true`、`capabilities: { openFiles: true, open: ["tiddlywiki"] }`、`backend.files: ["tiddlywiki"]` 及 5 项 `actions`。

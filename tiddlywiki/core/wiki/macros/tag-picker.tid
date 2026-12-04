@@ -84,7 +84,7 @@ The second ESC tries to close the "draft tiddler"
 	>
 		<$list filter=<<filter>> variable="tag">
 			<$list-empty>
-				<span class="tc-small-gap-left"><<empty>></span>
+				<div class="tc-tag-picker-empty"><<empty>></div>
 			</$list-empty>
 			<!-- The buttonClasses filter is used to define tc-tag-button-selected state -->
 			<!-- tf.get-tagpicker-focus-selector has to be resolved for $:/core/ui/TagPickerTagTemplate,
@@ -147,8 +147,10 @@ The second ESC tries to close the "draft tiddler"
 	<div class="tc-block-dropdown-wrapper">
 		<%if [<tf.tagpicker-dropdown-id>has[text]] %>
 			<div class="tc-block-dropdown tc-block-tags-dropdown">
+				<div class="tc-dropdown-item tc-tag-picker-heading">User tags</div>
 				<$transclude $variable="tag-picker-listTags" filter=<<nonSystemTagsFilter>> suffix="-primaryList" empty={{$:/language/EditTemplate/Tags/EmptyMessage}}/>
 				<hr>
+				<div class="tc-dropdown-item tc-tag-picker-heading">System tags</div>
 				<$transclude $variable="tag-picker-listTags" filter=<<systemTagsFilter>> suffix="-secondaryList" empty={{$:/language/EditTemplate/Tags/EmptyMessage/System}}/>
 			</div>
 		<%endif%>
