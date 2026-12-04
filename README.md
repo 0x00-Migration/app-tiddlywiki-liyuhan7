@@ -45,15 +45,28 @@
   ```
 
 ## 核心功能怎么验
-1. **打开即为服务器版维基**：启动应用 → 直接进入原版维基，侧栏显示云形 `Server status / sync now` 同步状态按钮（非单文件版下载保存按钮）。
-2. **新建、编辑、删除条目及 `.tid` 同步**：点击 `new tiddler`，填写标题、正文与标签后保存 → 同步状态显示已保存，`$ACDE_APP_DATA/tiddlers/` 生成对应 `.tid`；再次编辑保存 → 文件内容更新；点击删除弹出页内确认框，点 `Cancel` 保留条目与文件，再点 `Confirm delete` → 界面与磁盘 `.tid` 同步删除。
-3. **两个窗口同步**：点击侧栏 `New window` 打开窗口 B，在窗口 A 新建条目并保存 → 窗口 B 自动（跨窗通知或 3 秒轮询）或点击云同步按钮后立即出现该条目。
-4. **拖入图片与重启持久化**：将图片拖入维基窗口并点击 `Import` → 图片作为独立文件及 `.meta` 保存在 `$ACDE_APP_DATA/tiddlers/`；关闭全部窗口并重启应用，搜索并打开该图片条目 → 图片正常显示。
-5. **按标签查看与全文搜索**：在侧栏 `More → Tags` 点击标签按钮 → 展开该标签下对应条目；在 `Search tiddlers` 输入正文关键词 → 列出匹配项，点击可打开查看正文。
 
-![服务器版维基与桌面快捷栏](docs/screenshots/wiki.png)
-![页内删除确认弹窗](docs/screenshots/delete-confirmation.png)
-![重启后图片持久化](docs/screenshots/restart-persistence.png)
+1. **打开应用即是服务器版维基**：使用全新应用数据目录启动 → 默认显示英文服务器版开始页；侧栏有云形 `Server status / sync now` 同步状态图标，以及 `Sync now`、`New window`、`Quick open`、`Stats & backup`、`中文` 五个快捷按钮，无需填写服务器地址。
+
+   ![英文冷启动服务器版开始页、云形同步状态与五按钮快捷栏](docs/screenshots/01-server-wiki.png)
+
+2. **新建、编辑、删除条目（含标签）并同步磁盘**：点击 `new tiddler`，填写标题、正文与标签后确认保存 → 同步状态显示已保存，`$ACDE_APP_DATA/tiddlers/` 新建对应 `.tid`；再次编辑并保存 → `.tid` 内容更新。点击编辑区的删除按钮 → 出现页内确认框；点 `Cancel` 保留条目与文件，点 `Confirm delete` → 条目从界面消失，对应 `.tid` 同步删除。下图依次展示带 `Dopame` 标签的已保存条目和删除确认框。
+
+   ![带 Dopame 标签的条目编辑后已保存，侧栏同步状态正常](docs/screenshots/02-tiddler-saved.png)
+
+   ![最新页内删除确认框，明确显示条目名称、取消与确认删除按钮](docs/screenshots/02-delete-confirmation.png)
+
+3. **两个窗口从服务器同步条目**：先点击 `New window` 打开窗口 B，再在窗口 A 新建并保存 `Shared desktop notebook` → 窗口 B 自动获取服务器更新，也可点击云同步图标立即拉取。下图为窗口 B 收到并打开条目后的实景，正文包含在窗口 A 写入的创建与编辑内容。
+
+   ![窗口 B 从服务器同步后打开窗口 A 创建并编辑的 Shared desktop notebook](docs/screenshots/03-dual-window-sync.png)
+
+4. **拖入图片并在完全重启后正常显示**：拖入一张图片并点击 `Import` → `$ACDE_APP_DATA/tiddlers/` 中生成独立图片文件及 `.meta`；关闭全部窗口并执行 `acdev stop`，重新启动后搜索、打开该图片条目 → 图片仍正常渲染。下图为完全重启后打开已导入 PNG 的实景。
+
+   ![关闭全部窗口并停止、重启应用后，独立保存的 PNG 图片仍正常显示](docs/screenshots/04-image-restart-persistence.png)
+
+5. **按标签查看，搜索能找到条目内容**：在侧栏 `More → Tags` 展开 `Dopame` 标签 → 可查看并打开对应条目；在 `Search tiddlers` 输入正文关键词 `desk-sync-demo`（标题中不含该词）→ `All matches` 列出 `Shared desktop notebook`，点击可打开正文。下图同时展示条目标签、正文关键词和可点击的全文搜索结果。
+
+   ![Dopame 标签条目及正文关键词 desk-sync-demo 的可点击全文搜索结果](docs/screenshots/05-tags-and-search.png)
 
 ## 新功能
 - **一键中英文切换**：用途：默认保留英文界面，按需切换官方简体中文维基界面及桌面扩展工具条、状态提示、编辑器无障碍名称、删除确认和统计备份弹窗。→ 验证步骤：全新数据目录启动时看到英文及 `中文` 按钮；点击 `中文` 后看到 `立即同步`、`快速跳转`、`新开窗口`、`统计与备份` 与 `English`，原版新增、编辑和删除按钮也显示中文；在第二个窗口观察语言自动同步，在统计弹窗导出 JSON 并检查中文结果提示；删除条目检查 `确认删除 / 取消`；关闭全部窗口并 `acdev stop` 后重启仍为中文，点击 `English` 恢复英文。语言选择保存到 `$ACDE_APP_DATA/tiddlers/` 中标题为 `$:/language` 的 `.tid` 文件，已有条目与图片保持原样。
