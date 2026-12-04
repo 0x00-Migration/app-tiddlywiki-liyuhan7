@@ -21,12 +21,8 @@ const translations = {
   'Switch language':'切换中英文', 'Loading tiddlers…':'正在加载条目…',
   '{0} results · ↑ ↓ to select, Enter to open':'{0} 个结果 · ↑ ↓ 选择，回车打开',
   'No matching tiddlers or commands.':'没有匹配的条目或命令。',
-  'History':'历史版本', 'History tiddler':'历史条目', 'History version':'历史快照',
-  'Tiddler':'条目', 'Version':'版本', 'Historical content':'历史正文',
-  'Restore this version':'恢复此版本', 'Restored {0}':'已恢复 {0}',
-  'Before update':'更新前', 'Before delete':'删除前',
-  '{0} · {1} characters · Tags: {2}':'{0} · {1} 字符 · 标签：{2}',
-  'No saved versions yet. Edit or delete a text tiddler to create a snapshot.':'暂无历史版本。编辑覆盖或删除文本条目后会自动创建快照。',
+  'Undo last save for {0}':'后退到上一版：{0}', 'Redo save for {0}':'前进到下一版：{0}',
+  'Reverted {0}':'已后退：{0}', 'Redone {0}':'已前进：{0}',
   'Export Markdown (.md)':'导出 Markdown', 'Markdown export scope':'Markdown 导出范围',
   'All text tiddlers':'全部文本条目', 'Current: {0}':'当前条目：{0}',
   'Markdown exported: {0}':'已导出 Markdown：{0}', 'Markdown exported: all text tiddlers':'已导出 Markdown：全部文本条目', 'Markdown export cancelled.':'已取消 Markdown 导出。',
@@ -84,6 +80,8 @@ async function saved() {
 }
 const snapshot = () => request('/api/dopame/export')
 const fields = ($tw, t) => ({...t, tags: $tw.utils.parseStringArray(t.tags || '')})
+const isTextType = type => !type || type.startsWith('text/') || ['application/json','application/javascript','application/xml'].includes(type)
+
 function checkTitle(title) {
   if (typeof title !== 'string' || !title.trim() || title.startsWith('$:/')) {
     throw new Error('A non-system tiddler title is required')
@@ -126,6 +124,7 @@ handle('delete_tiddler', async (args, $tw) => {
   if(!response.ok) throw new Error(`Delete failed: HTTP ${response.status}`)
   $tw.wiki.deleteTiddler(title)
   delete $tw.syncer.tiddlerInfo[title]
+  cardHistory.delete(title)
   const story = new $tw.Story()
   story.saveStoryList(story.getStoryList().filter(item => item !== title))
   await saved()
@@ -139,6 +138,354 @@ handle('search_tiddlers', async (args, $tw) => {
     (!args.tag || t.tags.includes(args.tag)) && [t.title, t.text, ...t.tags].some(s => s?.toLowerCase().includes(needle)))
   return {total: results.length, results: results.slice(0, args.limit || 50)}
 })
+
+// Session-only Word-style per-card undo/redo stack (resets when the app closes).
+const META_FIELDS = new Set(['title','text','tags','type','created','creator','modified','modifier','revision','bag','draft.of','draft.title'])
+const cardHistory = new Map()
+let steppingCardHistory = false
+
+function captureCardSnapshot(tiddler) {
+  const raw = tiddler.getFieldStrings()
+  const custom = {}
+  for (const key of Object.keys(raw).sort()) {
+    if (!META_FIELDS.has(key)) custom[key] = raw[key]
+  }
+  return {
+    text: raw.text || '',
+    tags: [...(tiddler.fields.tags || [])],
+    type: raw.type || 'text/vnd.tiddlywiki',
+    custom
+  }
+}
+
+function sameCardSnapshot(a, b) {
+  if (!a || !b) return false
+  if (a.text !== b.text || a.type !== b.type) return false
+  if (a.tags.length !== b.tags.length || a.tags.some((t, i) => t !== b.tags[i])) return false
+  const aKeys = Object.keys(a.custom), bKeys = Object.keys(b.custom)
+  if (aKeys.length !== bKeys.length) return false
+  return aKeys.every(k => a.custom[k] === b.custom[k])
+}
+
+function recordCardSave(wiki, newTiddler, draftTiddler) {
+  if (steppingCardHistory || !newTiddler) return
+  const title = newTiddler.fields.title
+  if (!title || title.startsWith('$:/') || newTiddler.hasField('draft.of') || !isTextType(newTiddler.fields.type)) return
+  const prevTitle = (draftTiddler?.fields?.['draft.of'] || '').trim()
+  const existing = wiki.getTiddler(title) || (prevTitle && prevTitle !== title ? wiki.getTiddler(prevTitle) : null)
+  const nextSnap = captureCardSnapshot(newTiddler)
+  if (prevTitle && prevTitle !== title && cardHistory.has(prevTitle) && !cardHistory.has(title)) {
+    cardHistory.set(title, cardHistory.get(prevTitle))
+    cardHistory.delete(prevTitle)
+  }
+  const entry = cardHistory.get(title)
+  if (!entry) {
+    if (existing && !existing.fields.title.startsWith('$:/') && !existing.hasField('draft.of') && isTextType(existing.fields.type)) {
+      const prevSnap = captureCardSnapshot(existing)
+      if (sameCardSnapshot(prevSnap, nextSnap)) return
+      cardHistory.set(title, {versions: [prevSnap, nextSnap], index: 1})
+    } else {
+      cardHistory.set(title, {versions: [nextSnap], index: 0})
+    }
+    return
+  }
+  const currentSnap = entry.versions[entry.index]
+  if (sameCardSnapshot(currentSnap, nextSnap)) return
+  entry.versions = entry.versions.slice(0, entry.index + 1)
+  entry.versions.push(nextSnap)
+  entry.index = entry.versions.length - 1
+}
+
+async function stepCardHistory(title, delta) {
+  const entry = cardHistory.get(title)
+  if (!entry) return
+  const targetIndex = entry.index + delta
+  if (targetIndex < 0 || targetIndex >= entry.versions.length) return
+  const $tw = await tw()
+  const existing = $tw.wiki.getTiddler(title)
+  if (!existing || existing.hasField('draft.of') || !isTextType(existing.fields.type)) return
+  const target = entry.versions[targetIndex]
+  const patch = {
+    title,
+    text: target.text,
+    tags: [...target.tags],
+    type: target.type
+  }
+  for (const key of Object.keys(existing.fields)) {
+    if (!META_FIELDS.has(key) && !(key in target.custom)) patch[key] = undefined
+  }
+  Object.assign(patch, target.custom)
+  entry.index = targetIndex
+  steppingCardHistory = true
+  try {
+    $tw.wiki.addTiddler(new $tw.Tiddler(existing, patch, $tw.wiki.getModificationFields()))
+  } finally {
+    steppingCardHistory = false
+  }
+  refreshCardHistoryButtons()
+  await saved()
+  status(delta < 0 ? 'Reverted {0}' : 'Redone {0}', title)
+  refreshCardHistoryButtons()
+}
+
+function refreshCardHistoryButtons() {
+  const frames = document.querySelectorAll('.tc-tiddler-frame[data-tiddler-title]')
+  for (const frame of frames) {
+    const title = frame.dataset.tiddlerTitle
+    const controls = frame.querySelector('.tc-titlebar .tc-tiddler-controls')
+    if (!controls) continue
+    const isEdit = frame.classList.contains('tc-tiddler-edit-frame')
+    const tiddler = window.$tw?.wiki.getTiddler(title)
+    const eligible = !isEdit && title && !title.startsWith('$:/') && (!tiddler || isTextType(tiddler.fields.type))
+    let group = controls.querySelector(':scope > .dopame-card-history')
+    if (!eligible) {
+      if (group) group.remove()
+      continue
+    }
+    if (!group) {
+      group = document.createElement('span')
+      group.className = 'dopame-card-history'
+      const undo = document.createElement('button')
+      undo.type = 'button'
+      undo.className = 'tc-btn-invisible dopame-card-nav'
+      undo.dataset.dopameCardAction = 'undo'
+      undo.textContent = '↩'
+      const redo = document.createElement('button')
+      redo.type = 'button'
+      redo.className = 'tc-btn-invisible dopame-card-nav'
+      redo.dataset.dopameCardAction = 'redo'
+      redo.textContent = '↪'
+      group.append(undo, redo)
+      controls.prepend(group)
+    }
+    const entry = cardHistory.get(title)
+    const canUndo = !!entry && entry.index > 0
+    const canRedo = !!entry && entry.index < entry.versions.length - 1
+    const [undo, redo] = group.querySelectorAll('button.dopame-card-nav')
+    if (undo) {
+      undo.dataset.dopameCardTitle = title
+      if (undo.disabled !== !canUndo) undo.disabled = !canUndo
+      const label = translate('Undo last save for {0}', title)
+      attribute(undo, 'aria-label', label)
+      attribute(undo, 'title', label)
+    }
+    if (redo) {
+      redo.dataset.dopameCardTitle = title
+      if (redo.disabled !== !canRedo) redo.disabled = !canRedo
+      const label = translate('Redo save for {0}', title)
+      attribute(redo, 'aria-label', label)
+      attribute(redo, 'title', label)
+    }
+  }
+}
+
+// Calibrate mouse-click caret placement for libacde (OS-BUG-06 workaround).
+const TEXT_INPUT_TYPES = new Set(['','text','search','url','tel','email'])
+let caretMirror = null
+let pointerDrag = null
+let selectionGen = 0
+
+function isEditableTextControl(node) {
+  if (!node || node.disabled) return false
+  if (node.tagName === 'TEXTAREA') return true
+  if (node.tagName === 'INPUT') return TEXT_INPUT_TYPES.has((node.type || '').toLowerCase())
+  return false
+}
+
+function getCaretMirror() {
+  if (!caretMirror || !caretMirror.isConnected) {
+    caretMirror = document.createElement('div')
+    caretMirror.setAttribute('aria-hidden', 'true')
+    Object.assign(caretMirror.style, {
+      position: 'fixed', left: '-100000px', top: '0px', visibility: 'hidden',
+      pointerEvents: 'none', boxSizing: 'content-box', padding: '0', border: '0', margin: '0',
+      overflow: 'hidden'
+    })
+    caretMirror._before = document.createTextNode('')
+    caretMirror._marker = document.createElement('span')
+    caretMirror._marker.textContent = '\u200b'
+    caretMirror._after = document.createTextNode('')
+    caretMirror.append(caretMirror._before, caretMirror._marker, caretMirror._after)
+    document.body.append(caretMirror)
+  }
+  return caretMirror
+}
+
+function caretIndexFromPoint(el, clientX, clientY) {
+  const val = el.value || ''
+  const len = val.length
+  if (!len) return 0
+  const cs = getComputedStyle(el)
+  const rect = el.getBoundingClientRect()
+  const bLeft = parseFloat(cs.borderLeftWidth) || 0
+  const bTop = parseFloat(cs.borderTopWidth) || 0
+  const pLeft = parseFloat(cs.paddingLeft) || 0
+  const pRight = parseFloat(cs.paddingRight) || 0
+  const pTop = parseFloat(cs.paddingTop) || 0
+  const targetX = clientX - rect.left - bLeft - pLeft + el.scrollLeft
+  const targetY = clientY - rect.top - bTop - pTop + el.scrollTop
+
+  const mirror = getCaretMirror()
+  for (const prop of ['fontFamily','fontSize','fontWeight','fontStyle','fontVariant','letterSpacing','wordSpacing','lineHeight','textTransform','textIndent','tabSize','direction']) {
+    mirror.style[prop] = cs[prop]
+  }
+  const isTextarea = el.tagName === 'TEXTAREA'
+  if (isTextarea) {
+    mirror.style.width = `${Math.max(1, el.clientWidth - pLeft - pRight)}px`
+    mirror.style.whiteSpace = cs.whiteSpace === 'nowrap' ? 'pre' : 'pre-wrap'
+    mirror.style.overflowWrap = cs.overflowWrap || 'break-word'
+    mirror.style.wordBreak = cs.wordBreak || 'normal'
+  } else {
+    mirror.style.width = 'auto'
+    mirror.style.whiteSpace = 'pre'
+    mirror.style.overflowWrap = 'normal'
+    mirror.style.wordBreak = 'normal'
+  }
+
+  const mirrorRect = mirror.getBoundingClientRect()
+  const cache = new Map()
+  const beforeNode = mirror._before, marker = mirror._marker, afterNode = mirror._after
+
+  try {
+  function measure(index) {
+    let hit = cache.get(index)
+    if (hit) return hit
+    beforeNode.nodeValue = val.slice(0, index)
+    afterNode.nodeValue = val.slice(index)
+    const mr = marker.getBoundingClientRect()
+    hit = {
+      x: mr.left - mirrorRect.left,
+      top: mr.top - mirrorRect.top,
+      bottom: mr.bottom - mirrorRect.top,
+      height: mr.height || parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.3) || 18
+    }
+    cache.set(index, hit)
+    return hit
+  }
+
+  if (!isTextarea) {
+    if (targetX <= 0) return 0
+    let lo = 0, hi = len
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (measure(mid).x < targetX) lo = mid + 1
+      else hi = mid
+    }
+    if (lo === 0) return 0
+    const prevX = measure(lo - 1).x, curX = measure(lo).x
+    return Math.abs(targetX - prevX) <= Math.abs(curX - targetX) ? lo - 1 : lo
+  }
+
+  const p0 = measure(0)
+  if (targetY < p0.top) return 0
+  const pEnd = measure(len)
+  if (targetY >= pEnd.bottom) return len
+
+  // Binary search for the first index on the visual line containing targetY.
+  let lo = 0, hi = len
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (measure(mid).bottom <= targetY) lo = mid + 1
+    else hi = mid
+  }
+  const lineStart = lo
+  const lineRef = measure(lineStart)
+  const lineTol = Math.max(4, lineRef.height * 0.45)
+
+  // Binary search for the last index on that same visual line.
+  lo = lineStart; hi = len
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    const pm = measure(mid)
+    if (Math.abs(pm.top - lineRef.top) <= lineTol) lo = mid
+    else hi = mid - 1
+  }
+  const lineEnd = lo
+
+  if (targetX <= measure(lineStart).x) return lineStart
+  if (targetX >= measure(lineEnd).x) return lineEnd
+
+  lo = lineStart; hi = lineEnd
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (measure(mid).x < targetX) lo = mid + 1
+    else hi = mid
+  }
+  if (lo <= lineStart) return lineStart
+  const prevX = measure(lo - 1).x, curX = measure(lo).x
+  return Math.abs(targetX - prevX) <= Math.abs(curX - targetX) ? lo - 1 : lo
+  } finally {
+    beforeNode.nodeValue = ''
+    afterNode.nodeValue = ''
+  }
+}
+
+function expandSelectionForDetail(val, index, detail) {
+  if (detail === 2) {
+    const isWord = ch => /[\w\u4e00-\u9fff]/.test(ch)
+    let start = index, end = index
+    while (start > 0 && isWord(val[start - 1])) start--
+    while (end < val.length && isWord(val[end])) end++
+    return [start, end]
+  }
+  if (detail >= 3) {
+    let start = val.lastIndexOf('\n', Math.max(0, index - 1)) + 1
+    let end = val.indexOf('\n', index)
+    if (end === -1) end = val.length
+    return [start, end]
+  }
+  return [index, index]
+}
+
+function applySelection(el, start, end, dir) {
+  try {
+    if (el.isConnected) el.setSelectionRange(start, end, dir || 'none')
+  } catch {}
+}
+
+document.addEventListener('mousedown', event => {
+  if (event.button !== 0 || !isEditableTextControl(event.target)) return
+  const el = event.target
+  const idx = caretIndexFromPoint(el, event.clientX, event.clientY)
+  const [start, end] = expandSelectionForDetail(el.value || '', idx, event.detail)
+  const gen = ++selectionGen
+  pointerDrag = {el, anchor: idx, start, end, detail: event.detail, startX: event.clientX, startY: event.clientY, dragged: false}
+  setTimeout(() => {if (gen === selectionGen && document.activeElement === el) applySelection(el, start, end)}, 0)
+}, true)
+
+document.addEventListener('mousemove', event => {
+  if (!pointerDrag) return
+  if (!(event.buttons & 1)) {pointerDrag = null; return}
+  if (!pointerDrag.dragged && Math.hypot(event.clientX - pointerDrag.startX, event.clientY - pointerDrag.startY) < 4) return
+  pointerDrag.dragged = true
+  selectionGen++
+  const cur = caretIndexFromPoint(pointerDrag.el, event.clientX, event.clientY)
+  const start = Math.min(pointerDrag.anchor, cur), end = Math.max(pointerDrag.anchor, cur)
+  applySelection(pointerDrag.el, start, end, cur < pointerDrag.anchor ? 'backward' : 'forward')
+}, true)
+
+document.addEventListener('mouseup', event => {
+  if (!pointerDrag) return
+  const drag = pointerDrag
+  pointerDrag = null
+  const el = drag.el
+  let start = drag.start, end = drag.end, dir = 'none'
+  if (drag.dragged) {
+    const cur = caretIndexFromPoint(el, event.clientX, event.clientY)
+    start = Math.min(drag.anchor, cur)
+    end = Math.max(drag.anchor, cur)
+    dir = cur < drag.anchor ? 'backward' : 'forward'
+  }
+  const gen = ++selectionGen
+  applySelection(el, start, end, dir)
+  setTimeout(() => {if (gen === selectionGen && document.activeElement === el) applySelection(el, start, end, dir)}, 0)
+  requestAnimationFrame(() => {if (gen === selectionGen && document.activeElement === el) applySelection(el, start, end, dir)})
+}, true)
+
+document.addEventListener('keydown', () => {pointerDrag = null; selectionGen++}, true)
+document.addEventListener('input', () => {selectionGen++}, true)
+document.addEventListener('compositionstart', () => {pointerDrag = null; selectionGen++}, true)
+window.addEventListener('blur', () => {pointerDrag = null; selectionGen++})
 
 function modal(markup) {
   if(document.querySelector('[aria-modal="true"]')) return null
@@ -161,7 +508,6 @@ function modal(markup) {
     if (previous?.isConnected) previous.focus()
     else document.querySelector(`[data-dopame="${previousTool}"]`)?.focus()
     if(backdrop.querySelector('.dopame-quick')) quickRefresh = null
-    if(backdrop.querySelector('.dopame-history')) historyRefresh = null
   }
   function key(event) {
     if (event.key === 'Escape') {event.preventDefault(); event.stopImmediatePropagation(); close()}
@@ -230,7 +576,6 @@ async function statsPanel() {
   backdrop.querySelector('[data-close]').focus()
 }
 
-const isTextType=type => !type || type.startsWith('text/') || ['application/json','application/javascript','application/xml'].includes(type)
 async function exportMarkdown(title,output=document.getElementById('dopame-status')) {
   try {
     const suggestedName=title ? title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.md' : 'tiddlywiki-notes.md'
@@ -246,74 +591,6 @@ async function exportMarkdown(title,output=document.getElementById('dopame-statu
     if(error.name==='AbortError') localise(output,'Markdown export cancelled.')
     else {localise(output,'Markdown export failed: {0}',error.message);console.error(error)}
   }
-}
-
-let historyRefresh=null
-async function historyPanel() {
-  await saved()
-  const $tw=await tw(), panel=modal(`<section class="dopame-dialog dopame-history" role="dialog" aria-modal="true" data-dopame-label="History">
-    <h2></h2><div class="dopame-history-selectors">
-    <label><span data-title-label></span><select data-history-title data-dopame-label="History tiddler"></select></label>
-    <label><span data-version-label></span><select data-history-version data-dopame-label="History version"></select></label></div>
-    <p data-history-meta></p><pre tabindex="0" data-dopame-label="Historical content"></pre>
-    <p role="status" aria-live="polite"></p><div class="dopame-dialog-controls">
-    <button type="button" data-close>Close</button><button type="button" data-restore class="dopame-primary"></button></div></section>`)
-  if(!panel) return
-  const {backdrop}=panel, titles=backdrop.querySelector('[data-history-title]'), versions=backdrop.querySelector('[data-history-version]'),
-    restore=backdrop.querySelector('[data-restore]'), preview=backdrop.querySelector('pre'), output=backdrop.querySelector('[role=status]')
-  localise(backdrop.querySelector('h2'),'History')
-  localise(backdrop.querySelector('[data-title-label]'),'Tiddler')
-  localise(backdrop.querySelector('[data-version-label]'),'Version')
-  localise(restore,'Restore this version')
-  let groups=[]
-  const selected=() => groups.find(group=>group.title===titles.value)?.versions.find(version=>version.revisionId===versions.value)
-  function previewVersion() {
-    const version=selected();restore.disabled=!version
-    preview.textContent=version?.text || ''
-    const meta=backdrop.querySelector('[data-history-meta]')
-    if(version) localise(meta,'{0} · {1} characters · Tags: {2}',
-      translate(version.action==='delete' ? 'Before delete' : 'Before update'),version.characters,version.tags.join(', ') || '—')
-    else text(meta,'')
-  }
-  function renderVersions(preferred=versions.value) {
-    versions.replaceChildren()
-    for(const [index,version] of (groups.find(group=>group.title===titles.value)?.versions || []).entries()) {
-      const option=document.createElement('option');option.value=version.revisionId
-      option.textContent=`#${index+1} · `+new Date(version.savedAt).toLocaleString(isChinese() ? 'zh-CN' : 'en-GB')+' · '+translate(version.action==='delete' ? 'Before delete' : 'Before update')
-      versions.append(option)
-    }
-    if([...versions.querySelectorAll('option')].some(option=>option.value===preferred)) versions.value=preferred
-    previewVersion()
-  }
-  async function load() {
-    const previous=titles.value
-    groups=(await request('/api/dopame/history')).groups
-    titles.replaceChildren()
-    for(const group of groups) {const option=document.createElement('option');option.value=group.title;option.textContent=group.title;titles.append(option)}
-    if(groups.some(group=>group.title===previous)) titles.value=previous
-    renderVersions()
-    if(!groups.length) localise(output,'No saved versions yet. Edit or delete a text tiddler to create a snapshot.')
-  }
-  titles.onchange=() => renderVersions('')
-  versions.onchange=previewVersion
-  restore.onclick=async () => {
-    const version=selected();if(!version) return
-    restore.disabled=true
-    try {
-      await saved()
-      await request('/api/dopame/history/restore',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'TiddlyWiki'},
-        body:JSON.stringify({title:version.title,revisionId:version.revisionId})})
-      const restored=await request('/recipes/default/tiddlers/'+encodeURIComponent(version.title))
-      $tw.syncer.storeTiddler($tw.syncer.syncadaptor.convertTiddlerFromTiddlyWebFormat(restored))
-      localStorage.setItem(pingKey,`${Date.now()}:${Math.random()}`)
-      $tw.syncer.syncFromServer();new $tw.Story().navigateTiddler(version.title)
-      await load();localise(output,'Restored {0}',version.title)
-    } catch(error) {localise(output,'Failed: {0}',error.message);console.error(error)}
-    finally {restore.disabled=!selected()}
-  }
-  historyRefresh=() => {renderVersions();refreshLanguage()}
-  try {await load();refreshLanguage();titles.focus()}
-  catch(error) {localise(output,'Failed: {0}',error.message);console.error(error)}
 }
 
 async function toggleLanguage() {
@@ -345,7 +622,7 @@ async function quickOpen() {
     }],
     ['Sync now',async () => {await syncNow(); status('Sync requested')}],
     ['Switch language',toggleLanguage], ['Stats and backup',statsPanel],
-    ['History',historyPanel], ['Export Markdown (.md)',() => exportMarkdown()]
+    ['Export Markdown (.md)',() => exportMarkdown()]
   ]
   function select(index) {
     selected=(index+entries.length)%entries.length
@@ -431,12 +708,18 @@ document.addEventListener('keydown',event => {
 },true)
 
 document.addEventListener('click', event => {
+  const cardBtn = event.target.closest?.('button[data-dopame-card-action]')
+  if (cardBtn && !cardBtn.disabled) {
+    event.preventDefault(); event.stopPropagation()
+    const delta = cardBtn.dataset.dopameCardAction === 'undo' ? -1 : 1
+    stepCardHistory(cardBtn.dataset.dopameCardTitle, delta).catch(report)
+    return
+  }
   const button = event.target.closest?.('[data-dopame]')
   if (button) {
     const operation = {sync: async () => {await syncNow(); status('Sync requested')},
       window: async () => {const result = await open('tiddlywiki', undefined, {newWindow:true}); status('New window opened'); console.info('New window result', JSON.stringify(result))},
       stats: statsPanel,
-      history: historyPanel,
       'quick-open': quickOpen,
       language: toggleLanguage}[button.dataset.dopame]
     if (operation) operation().catch(report)
@@ -456,6 +739,12 @@ document.addEventListener('click', event => {
 window.addEventListener('storage', event => {if(event.key === pingKey) syncNow().catch(report)})
 appWindow.on('activate', () => syncNow().catch(report))
 const $tw = await tw()
+// Record per-card Word-style undo/redo revisions only when saving changed content.
+$tw.hooks.addHook('th-saving-tiddler', (newTiddler, draftTiddler) => {
+  recordCardSave($tw.wiki, newTiddler, draftTiddler)
+  setTimeout(refreshCardHistoryButtons, 0)
+  return newTiddler
+})
 // The server excludes system tiddlers from polling; synchronise just the language preference.
 const syncadaptor = $tw.syncer.syncadaptor
 const getSkinnyTiddlers = syncadaptor.getSkinnyTiddlers.bind(syncadaptor)
@@ -469,14 +758,24 @@ syncadaptor.getSkinnyTiddlers = callback => getSkinnyTiddlers((error,tiddlers) =
 for (const method of ['saveTiddler','deleteTiddler']) {
   const adaptor = $tw.syncer.syncadaptor, original = adaptor[method].bind(adaptor)
   adaptor[method] = (tiddler, callback, ...rest) => original(tiddler, (error, ...values) => {
-    if(!error) localStorage.setItem(pingKey, `${Date.now()}:${Math.random()}`)
+    if(!error) {
+      if(method === 'deleteTiddler' && typeof tiddler === 'string') cardHistory.delete(tiddler)
+      localStorage.setItem(pingKey, `${Date.now()}:${Math.random()}`)
+    }
     callback(error,...values)
   },...rest)
 }
+
+function syncDocumentTitle() {
+  const rendered = ($tw.wiki.renderTiddler('text/plain', '$:/core/wiki/title') || '').trim()
+  if (rendered && document.title !== rendered) document.title = rendered
+}
+
 // Preserve the English automation contract while following the wiki's live language.
 function refreshLanguage() {
   const chinese = isChinese()
   attribute(document.documentElement,'lang',chinese ? 'zh-Hans' : 'en-GB')
+  syncDocumentTitle()
   for(const [selector,label] of [
     ['input[type=search]:not([aria-controls="dopame-quick-results"])','Search tiddlers'], ['input.tc-titlebar','Tiddler title'],
     ['textarea.tc-edit-texteditor','Tiddler content'], ['.tc-edit-tags input','Add tag'],
@@ -486,7 +785,7 @@ function refreshLanguage() {
     if(node.querySelector('[data-backup]')) attribute(node,'aria-label',translate('Stats and backup'))
   })
   document.querySelectorAll('[data-dopame-label]').forEach(node => attribute(node,'aria-label',translate(node.dataset.dopameLabel)))
-  for(const [kind,caption,label] of [['sync','Sync now','Sync now'],['window','New window','New window'],['stats','Stats & backup','Stats and backup'],['quick-open','Quick open','Quick open'],['history','History','History']]) {
+  for(const [kind,caption,label] of [['sync','Sync now','Sync now'],['window','New window','New window'],['stats','Stats & backup','Stats and backup'],['quick-open','Quick open','Quick open']]) {
     document.querySelectorAll(`[data-dopame=${kind}]`).forEach(node => {
       text(node,translate(caption)); attribute(node,'aria-label',translate(label))
     })
@@ -508,8 +807,25 @@ function refreshLanguage() {
   })
   document.querySelectorAll('[data-dopame-text]').forEach(node =>
     text(node,translate(node.dataset.dopameText,...JSON.parse(node.dataset.dopameValues))))
+  refreshCardHistoryButtons()
 }
 new MutationObserver(refreshLanguage).observe(document.body,{childList:true,subtree:true})
-$tw.wiki.addEventListener('change', changes => {if(changes['$:/language']) {refreshLanguage();quickRefresh?.();historyRefresh?.()}})
+$tw.wiki.addEventListener('change', changes => {
+  for (const title of Object.keys(changes)) {
+    if (changes[title]?.deleted) cardHistory.delete(title)
+  }
+  if (changes['$:/language'] || changes['$:/SiteTitle'] || changes['$:/SiteSubtitle']) {
+    syncDocumentTitle()
+    setTimeout(syncDocumentTitle, 0)
+    setTimeout(syncDocumentTitle, 50)
+  }
+  if (changes['$:/language']) {
+    refreshLanguage()
+    quickRefresh?.()
+    setTimeout(() => {refreshLanguage(); quickRefresh?.()}, 0)
+  } else {
+    refreshCardHistoryButtons()
+  }
+})
 refreshLanguage()
 console.info('Dopame TiddlyWiki bridge ready; five actions registered')

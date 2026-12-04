@@ -21,14 +21,17 @@ type: text/css
 
 .dopame-toolbar button[data-dopame="language"] { min-width: 44px; white-space: nowrap; }
 .dopame-dialog-controls { flex-wrap: wrap; }
-.dopame-history { width: 700px; }
-.dopame-history-selectors { display: flex; flex-wrap: wrap; gap: 14px; }
-.dopame-history label, .dopame-markdown label { display: flex; flex-direction: column; gap: 6px; flex: 1 1 200px; min-width: 0; }
+.dopame-markdown label { display: flex; flex-direction: column; gap: 6px; flex: 1 1 200px; min-width: 0; }
 .dopame-dialog select { box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid #bccbd8; border-radius: 5px; background: white; color: #283743; font: inherit; }
-.dopame-dialog select:focus-visible, .dopame-history pre:focus-visible { outline: 3px solid #e9ad46; outline-offset: 2px; }
-.dopame-history pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28vh; overflow: auto; padding: 14px; background: #f2f6fa; border-radius: 5px; }
+.dopame-dialog select:focus-visible { outline: 3px solid #e9ad46; outline-offset: 2px; }
 .dopame-dialog button:disabled { opacity: .5; cursor: default; }
 .dopame-markdown { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 18px; }
+.tc-tiddler-frame .tc-titlebar .tc-tiddler-controls { display: inline-flex; align-items: center; gap: 2px; }
+.dopame-card-history { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
+.dopame-card-nav { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #42647b; font-size: 15px; line-height: 1; cursor: pointer; }
+.dopame-card-nav:hover:not(:disabled) { background: #edf4fb; border-color: #bccbd8; color: #244b6e; }
+.dopame-card-nav:focus-visible { outline: 2px solid #e9ad46; outline-offset: 1px; }
+.dopame-card-nav:disabled { opacity: .32; cursor: default; }
 
 .dopame-quick { width: 600px; }
 .dopame-quick input[type="search"] { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid #bccbd8; border-radius: 5px; font: inherit; }

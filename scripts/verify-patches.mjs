@@ -15,11 +15,26 @@ for(const name of patches) {
   for(const match of patch.matchAll(/^--- a\/(.+)$/gm)) sources.add(match[1])
 }
 for(const source of sources) {
-  const response = await fetch(`https://raw.githubusercontent.com/TiddlyWiki/TiddlyWiki5/${revision}/${source}`)
-  if(!response.ok) throw new Error(`Upstream ${source}: HTTP ${response.status}`)
   const target = path.join(root,base,source)
-  await fs.mkdir(path.dirname(target),{recursive:true})
-  await fs.writeFile(target,Buffer.from(await response.arrayBuffer()))
+  let cached = false
+  try { await fs.access(target); cached = true } catch {}
+  if(!cached) {
+    let lastError
+    for(let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const response = await fetch(`https://raw.githubusercontent.com/TiddlyWiki/TiddlyWiki5/${revision}/${source}`)
+        if(!response.ok) throw new Error(`Upstream ${source}: HTTP ${response.status}`)
+        await fs.mkdir(path.dirname(target),{recursive:true})
+        await fs.writeFile(target,Buffer.from(await response.arrayBuffer()))
+        lastError = null
+        break
+      } catch(error) {
+        lastError = error
+        if(attempt < 3) await new Promise(resolve => setTimeout(resolve,1000 * attempt))
+      }
+    }
+    if(lastError) throw lastError
+  }
 }
 for(const name of patches) {
   const result = spawnSync('git',['apply','--check',`--directory=${base}`,`patches/${name}`],{cwd:root,encoding:'utf8'})
