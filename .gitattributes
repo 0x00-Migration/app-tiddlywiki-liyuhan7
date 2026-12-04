@@ -8,3 +8,5 @@
 /README.md text eol=lf
 /tiddlywiki/plugins/dopame/acde-compat/toolbar.tid text eol=lf
 /tiddlywiki/plugins/dopame/acde-compat/styles.tid text eol=lf
+/tiddlywiki/plugins/dopame/acde-compat/*.js text eol=lf
+/.gitattributes text eol=lf

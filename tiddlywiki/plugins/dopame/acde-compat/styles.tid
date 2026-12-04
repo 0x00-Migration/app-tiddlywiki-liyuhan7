@@ -21,6 +21,14 @@ type: text/css
 
 .dopame-toolbar button[data-dopame="language"] { min-width: 44px; white-space: nowrap; }
 .dopame-dialog-controls { flex-wrap: wrap; }
+.dopame-history { width: 700px; }
+.dopame-history-selectors { display: flex; flex-wrap: wrap; gap: 14px; }
+.dopame-history label, .dopame-markdown label { display: flex; flex-direction: column; gap: 6px; flex: 1 1 200px; min-width: 0; }
+.dopame-dialog select { box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid #bccbd8; border-radius: 5px; background: white; color: #283743; font: inherit; }
+.dopame-dialog select:focus-visible, .dopame-history pre:focus-visible { outline: 3px solid #e9ad46; outline-offset: 2px; }
+.dopame-history pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28vh; overflow: auto; padding: 14px; background: #f2f6fa; border-radius: 5px; }
+.dopame-dialog button:disabled { opacity: .5; cursor: default; }
+.dopame-markdown { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 18px; }
 
 .dopame-quick { width: 600px; }
 .dopame-quick input[type="search"] { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid #bccbd8; border-radius: 5px; font: inherit; }

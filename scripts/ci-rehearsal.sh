@@ -30,16 +30,14 @@ fi
 test "$(bun --version)" = '1.4.5'
 acdev --version
 cd /work
-# Generate the committed lock from this SDK and package manifest in Linux only.
-rm -f bun.lock
-bun install
-cp bun.lock /out/bun.lock
 # These are the template CI steps, in the same order and with its pinned CLI.
 bun install --frozen-lockfile
+cp bun.lock /out/bun.lock
 bun scripts/verify-patches.mjs
 acdev check --platform linux
 acdev build
 bun scripts/verify-package.mjs
+bun scripts/test-desktop-features.mjs
 cp .acde/package.json /out/package.json
 bun -e '
 const fs=require("fs"),assert=require("assert/strict");
@@ -84,6 +82,7 @@ curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock -X DELETE \
   -H 'X-Requested-With: TiddlyWiki' http://localhost/bags/default/tiddlers/Linux%20CI%20smoke
 curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock http://localhost/api/dopame/flush
 test ! -f '/tmp/tiddlywiki-data/tiddlers/Linux CI smoke.tid'
+bun scripts/linux-features-smoke.mjs
 curl -fsS --unix-socket /tmp/tiddlywiki-sockets/8080.sock -X PUT \
   -H 'X-Requested-With: TiddlyWiki' -H 'Content-Type: application/json' \
   -d '{"title":"$:/language","text":"$:/languages/zh-Hans"}' \
@@ -102,6 +101,7 @@ for attempt in $(seq 1 100); do
   sleep 0.1
 done
 bun -e 'const t=await Bun.file("/out/linux-language-restart.json").json(); if(t.text!=="$:/languages/zh-Hans") throw new Error("Language did not survive restart")'
+bun scripts/linux-features-smoke.mjs --verify-restart
 if grep -Eiq 'Unhandled(Rejection|PromiseRejection)|uncaught|(^|[[:space:]])at .+:[0-9]+:[0-9]+' /out/linux-backend*.log; then
   echo 'Unhandled backend exception found'; exit 1
 fi

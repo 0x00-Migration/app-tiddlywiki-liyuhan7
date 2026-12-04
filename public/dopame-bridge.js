@@ -20,7 +20,17 @@ const translations = {
   'Quick results':'快速跳转结果', 'Commands':'快捷命令', 'New tiddler':'新建条目',
   'Switch language':'切换中英文', 'Loading tiddlers…':'正在加载条目…',
   '{0} results · ↑ ↓ to select, Enter to open':'{0} 个结果 · ↑ ↓ 选择，回车打开',
-  'No matching tiddlers or commands.':'没有匹配的条目或命令。'
+  'No matching tiddlers or commands.':'没有匹配的条目或命令。',
+  'History':'历史版本', 'History tiddler':'历史条目', 'History version':'历史快照',
+  'Tiddler':'条目', 'Version':'版本', 'Historical content':'历史正文',
+  'Restore this version':'恢复此版本', 'Restored {0}':'已恢复 {0}',
+  'Before update':'更新前', 'Before delete':'删除前',
+  '{0} · {1} characters · Tags: {2}':'{0} · {1} 字符 · 标签：{2}',
+  'No saved versions yet. Edit or delete a text tiddler to create a snapshot.':'暂无历史版本。编辑覆盖或删除文本条目后会自动创建快照。',
+  'Export Markdown (.md)':'导出 Markdown', 'Markdown export scope':'Markdown 导出范围',
+  'All text tiddlers':'全部文本条目', 'Current: {0}':'当前条目：{0}',
+  'Markdown exported: {0}':'已导出 Markdown：{0}', 'Markdown exported: all text tiddlers':'已导出 Markdown：全部文本条目', 'Markdown export cancelled.':'已取消 Markdown 导出。',
+  'Markdown export failed: {0}':'Markdown 导出失败：{0}', 'Markdown document':'Markdown 文档'
 }
 const isChinese = () => (window.$tw?.wiki.getTiddlerText('$:/language','') || '').includes('zh-Hans')
 function translate(key, ...values) {
@@ -133,6 +143,7 @@ handle('search_tiddlers', async (args, $tw) => {
 function modal(markup) {
   if(document.querySelector('[aria-modal="true"]')) return null
   const previous = document.activeElement
+  const previousTool=previous?.dataset.dopame || 'quick-open'
   const backdrop = document.createElement('div')
   backdrop.className = 'dopame-backdrop'
   backdrop.style.top = `${window.scrollY}px`
@@ -148,13 +159,14 @@ function modal(markup) {
     document.body.style.overflow = oldOverflow
     siblings.forEach(({node, inert}) => {node.inert = inert})
     if (previous?.isConnected) previous.focus()
-    else document.querySelector('[data-dopame="quick-open"]')?.focus()
+    else document.querySelector(`[data-dopame="${previousTool}"]`)?.focus()
     if(backdrop.querySelector('.dopame-quick')) quickRefresh = null
+    if(backdrop.querySelector('.dopame-history')) historyRefresh = null
   }
   function key(event) {
     if (event.key === 'Escape') {event.preventDefault(); event.stopImmediatePropagation(); close()}
     if (event.key === 'Tab') {
-      const controls=[...backdrop.querySelectorAll('input,button')].filter(node => !node.disabled && node.tabIndex >= 0)
+      const controls=[...backdrop.querySelectorAll('input,select,textarea,button,[tabindex="0"]')].filter(node => !node.disabled && node.tabIndex >= 0)
       const index=controls.indexOf(document.activeElement)
       event.preventDefault()
       controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus()
@@ -171,6 +183,8 @@ async function statsPanel() {
   const stats = await request('/api/dopame/stats')
   const panel=modal(`<section class="dopame-dialog" role="dialog" aria-label="Stats and backup" aria-modal="true">
     <h2>Stats &amp; backup</h2><div class="dopame-stats"></div>
+    <div class="dopame-markdown"><label><span data-scope-label></span><select data-markdown-scope></select></label>
+    <button type="button" data-markdown></button></div>
     <p role="status" aria-live="polite"></p><div class="dopame-dialog-controls">
     <button type="button" data-close>Close</button><button type="button" class="dopame-primary" data-backup>Export JSON backup</button></div></section>`)
   if(!panel) return
@@ -184,6 +198,19 @@ async function statsPanel() {
   }
   localise(backdrop.querySelector('h2'),'Stats & backup')
   localise(backdrop.querySelector('[data-backup]'),'Export JSON backup')
+  localise(backdrop.querySelector('[data-scope-label]'),'Markdown export scope')
+  localise(backdrop.querySelector('[data-markdown]'),'Export Markdown (.md)')
+  const scope=backdrop.querySelector('[data-markdown-scope]')
+  scope.dataset.dopameLabel='Markdown export scope'
+  const all=document.createElement('option');all.value='';localise(all,'All text tiddlers');scope.append(all)
+  const $tw=await tw(), current=new $tw.Story().getStoryList()[0]
+  for(const t of (await snapshot()).filter(t=>isTextType(t.type))) {
+    const option=document.createElement('option');option.value=t.title
+    if(t.title===current) localise(option,'Current: {0}',t.title)
+    else option.textContent=t.title
+    scope.append(option)
+  }
+  backdrop.querySelector('[data-markdown]').onclick=() => exportMarkdown(scope.value || undefined,backdrop.querySelector('[role=status]'))
   backdrop.querySelector('[data-backup]').onclick = async () => {
     const output = backdrop.querySelector('[role=status]')
     try {
@@ -201,6 +228,92 @@ async function statsPanel() {
   }
   refreshLanguage()
   backdrop.querySelector('[data-close]').focus()
+}
+
+const isTextType=type => !type || type.startsWith('text/') || ['application/json','application/javascript','application/xml'].includes(type)
+async function exportMarkdown(title,output=document.getElementById('dopame-status')) {
+  try {
+    const suggestedName=title ? title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.md' : 'tiddlywiki-notes.md'
+    const file=await showSaveFilePicker({suggestedName,types:[{description:translate('Markdown document'),accept:{'text/markdown':['.md']}}]})
+    await saved()
+    const response=await fetch('/api/dopame/export-markdown'+(title ? '?title='+encodeURIComponent(title) : ''))
+    if(!response.ok) throw new Error(`HTTP ${response.status}`)
+    const writable=await file.createWritable()
+    await writable.write(await response.text());await writable.close()
+    if(title) localise(output,'Markdown exported: {0}',title)
+    else localise(output,'Markdown exported: all text tiddlers')
+  } catch(error) {
+    if(error.name==='AbortError') localise(output,'Markdown export cancelled.')
+    else {localise(output,'Markdown export failed: {0}',error.message);console.error(error)}
+  }
+}
+
+let historyRefresh=null
+async function historyPanel() {
+  await saved()
+  const $tw=await tw(), panel=modal(`<section class="dopame-dialog dopame-history" role="dialog" aria-modal="true" data-dopame-label="History">
+    <h2></h2><div class="dopame-history-selectors">
+    <label><span data-title-label></span><select data-history-title data-dopame-label="History tiddler"></select></label>
+    <label><span data-version-label></span><select data-history-version data-dopame-label="History version"></select></label></div>
+    <p data-history-meta></p><pre tabindex="0" data-dopame-label="Historical content"></pre>
+    <p role="status" aria-live="polite"></p><div class="dopame-dialog-controls">
+    <button type="button" data-close>Close</button><button type="button" data-restore class="dopame-primary"></button></div></section>`)
+  if(!panel) return
+  const {backdrop}=panel, titles=backdrop.querySelector('[data-history-title]'), versions=backdrop.querySelector('[data-history-version]'),
+    restore=backdrop.querySelector('[data-restore]'), preview=backdrop.querySelector('pre'), output=backdrop.querySelector('[role=status]')
+  localise(backdrop.querySelector('h2'),'History')
+  localise(backdrop.querySelector('[data-title-label]'),'Tiddler')
+  localise(backdrop.querySelector('[data-version-label]'),'Version')
+  localise(restore,'Restore this version')
+  let groups=[]
+  const selected=() => groups.find(group=>group.title===titles.value)?.versions.find(version=>version.revisionId===versions.value)
+  function previewVersion() {
+    const version=selected();restore.disabled=!version
+    preview.textContent=version?.text || ''
+    const meta=backdrop.querySelector('[data-history-meta]')
+    if(version) localise(meta,'{0} · {1} characters · Tags: {2}',
+      translate(version.action==='delete' ? 'Before delete' : 'Before update'),version.characters,version.tags.join(', ') || '—')
+    else text(meta,'')
+  }
+  function renderVersions(preferred=versions.value) {
+    versions.replaceChildren()
+    for(const [index,version] of (groups.find(group=>group.title===titles.value)?.versions || []).entries()) {
+      const option=document.createElement('option');option.value=version.revisionId
+      option.textContent=`#${index+1} · `+new Date(version.savedAt).toLocaleString(isChinese() ? 'zh-CN' : 'en-GB')+' · '+translate(version.action==='delete' ? 'Before delete' : 'Before update')
+      versions.append(option)
+    }
+    if([...versions.querySelectorAll('option')].some(option=>option.value===preferred)) versions.value=preferred
+    previewVersion()
+  }
+  async function load() {
+    const previous=titles.value
+    groups=(await request('/api/dopame/history')).groups
+    titles.replaceChildren()
+    for(const group of groups) {const option=document.createElement('option');option.value=group.title;option.textContent=group.title;titles.append(option)}
+    if(groups.some(group=>group.title===previous)) titles.value=previous
+    renderVersions()
+    if(!groups.length) localise(output,'No saved versions yet. Edit or delete a text tiddler to create a snapshot.')
+  }
+  titles.onchange=() => renderVersions('')
+  versions.onchange=previewVersion
+  restore.onclick=async () => {
+    const version=selected();if(!version) return
+    restore.disabled=true
+    try {
+      await saved()
+      await request('/api/dopame/history/restore',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'TiddlyWiki'},
+        body:JSON.stringify({title:version.title,revisionId:version.revisionId})})
+      const restored=await request('/recipes/default/tiddlers/'+encodeURIComponent(version.title))
+      $tw.syncer.storeTiddler($tw.syncer.syncadaptor.convertTiddlerFromTiddlyWebFormat(restored))
+      localStorage.setItem(pingKey,`${Date.now()}:${Math.random()}`)
+      $tw.syncer.syncFromServer();new $tw.Story().navigateTiddler(version.title)
+      await load();localise(output,'Restored {0}',version.title)
+    } catch(error) {localise(output,'Failed: {0}',error.message);console.error(error)}
+    finally {restore.disabled=!selected()}
+  }
+  historyRefresh=() => {renderVersions();refreshLanguage()}
+  try {await load();refreshLanguage();titles.focus()}
+  catch(error) {localise(output,'Failed: {0}',error.message);console.error(error)}
 }
 
 async function toggleLanguage() {
@@ -231,7 +344,8 @@ async function quickOpen() {
       button.click()
     }],
     ['Sync now',async () => {await syncNow(); status('Sync requested')}],
-    ['Switch language',toggleLanguage], ['Stats and backup',statsPanel]
+    ['Switch language',toggleLanguage], ['Stats and backup',statsPanel],
+    ['History',historyPanel], ['Export Markdown (.md)',() => exportMarkdown()]
   ]
   function select(index) {
     selected=(index+entries.length)%entries.length
@@ -322,6 +436,7 @@ document.addEventListener('click', event => {
     const operation = {sync: async () => {await syncNow(); status('Sync requested')},
       window: async () => {const result = await open('tiddlywiki', undefined, {newWindow:true}); status('New window opened'); console.info('New window result', JSON.stringify(result))},
       stats: statsPanel,
+      history: historyPanel,
       'quick-open': quickOpen,
       language: toggleLanguage}[button.dataset.dopame]
     if (operation) operation().catch(report)
@@ -370,7 +485,8 @@ function refreshLanguage() {
   document.querySelectorAll('.dopame-dialog[role=dialog]').forEach(node => {
     if(node.querySelector('[data-backup]')) attribute(node,'aria-label',translate('Stats and backup'))
   })
-  for(const [kind,caption,label] of [['sync','Sync now','Sync now'],['window','New window','New window'],['stats','Stats & backup','Stats and backup'],['quick-open','Quick open','Quick open']]) {
+  document.querySelectorAll('[data-dopame-label]').forEach(node => attribute(node,'aria-label',translate(node.dataset.dopameLabel)))
+  for(const [kind,caption,label] of [['sync','Sync now','Sync now'],['window','New window','New window'],['stats','Stats & backup','Stats and backup'],['quick-open','Quick open','Quick open'],['history','History','History']]) {
     document.querySelectorAll(`[data-dopame=${kind}]`).forEach(node => {
       text(node,translate(caption)); attribute(node,'aria-label',translate(label))
     })
@@ -394,6 +510,6 @@ function refreshLanguage() {
     text(node,translate(node.dataset.dopameText,...JSON.parse(node.dataset.dopameValues))))
 }
 new MutationObserver(refreshLanguage).observe(document.body,{childList:true,subtree:true})
-$tw.wiki.addEventListener('change', changes => {if(changes['$:/language']) {refreshLanguage();quickRefresh?.()}})
+$tw.wiki.addEventListener('change', changes => {if(changes['$:/language']) {refreshLanguage();quickRefresh?.();historyRefresh?.()}})
 refreshLanguage()
 console.info('Dopame TiddlyWiki bridge ready; five actions registered')

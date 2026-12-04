@@ -18,6 +18,7 @@ fs.writeFileSync(transcript,`Acceptance started ${new Date().toISOString()}\n`)
 const results = []
 let chinese = false
 let englishWelcomeShape
+const portableSource="!! Portable notebook\n''Bold note'' //Italic note// `literal code`\n\n* first item\n** nested item\n# numbered item\n\n[[TiddlyWiki|https://tiddlywiki.com/]] [[Other Note]]\n\n> quoted note\n\n```js\nconst url='https://example.com'; // keep code\n```"
 const names = {
   'new tiddler':'添加条目', 'Confirm changes to this tiddler':'确定对此条目的更改',
   'Delete this tiddler':'删除此条目', 'Tiddler title':'条目标题', 'Tiddler content':'条目正文',
@@ -26,7 +27,9 @@ const names = {
   'Server status / sync now':'服务器状态 / 立即同步', 'Stats and backup':'统计与备份',
   'Export JSON backup':'导出 JSON 备份', 'Close':'关闭', 'Cancel':'取消', 'Confirm delete':'确认删除',
   'Quick open':'快速跳转', 'Quick search tiddlers and commands':'快速搜索条目与命令',
-  'Quick results':'快速跳转结果', 'New tiddler':'新建条目', 'Switch language':'切换中英文'
+  'Quick results':'快速跳转结果', 'New tiddler':'新建条目', 'Switch language':'切换中英文',
+  'History':'历史版本', 'History tiddler':'历史条目', 'History version':'历史快照',
+  'Restore this version':'恢复此版本', 'Markdown export scope':'Markdown 导出范围', 'Export Markdown (.md)':'导出 Markdown'
 }
 function log(text) {console.log(text); fs.appendFileSync(transcript,text+'\n')}
 function cli(args,input,allowFail=false) {
@@ -138,6 +141,8 @@ try {
   }
   cli(['check','--platform','linux'])
   cli(['build'])
+  const featureTests=spawnSync(process.execPath,['scripts/test-desktop-features.mjs'],{cwd:root,encoding:'utf8'})
+  assert.equal(featureTests.status,0,featureTests.stdout+featureTests.stderr);log(featureTests.stdout.trim())
   const native=spawnSync(process.execPath,['scripts/verify-package.mjs'],{cwd:root,encoding:'utf8'})
   assert.equal(native.status,0,native.stdout+native.stderr);log(native.stdout.trim())
   log('Windows acdev 1.2.3: check --platform linux + build exited 0 on Node.js')
@@ -194,7 +199,7 @@ try {
     const syncBefore=evaluate('$tw.syncer.timestampLastSyncFromServer.valueOf()','tiddlywiki#2')
     click('button','Server status / sync now','w2')
     wait(`$tw.syncer.timestampLastSyncFromServer.valueOf() > ${syncBefore}`,'tiddlywiki#2')
-    cli(['act','w2','key','escape'])
+    click('button','Server status / sync now','w2')
     shot(`pass${pass}-wiki`)
     const fixture=path.join(evidence,`migration-image-${pass}.png`);png(fixture)
     cli(['act','w1','raise'])
@@ -244,6 +249,7 @@ try {
     await diskWait(title,null)
     wait(`!$tw.wiki.tiddlerExists(${JSON.stringify(title)})`)
     log(`Pass ${pass}: UI delete -> Cancel preserves file; confirm removes UI and .tid`)
+    await checkHistoryAndMarkdown(pass)
     cleanErrors(`pass${pass}`)
     results.push({pass,language:chinese ? 'zh-Hans' : 'en-GB',syncMs,created:created.file,edited:true,deleted:true,image:imageFile,actions:5,errors:0,failedRequests:0})
     if(pass===1) {
@@ -278,7 +284,7 @@ try {
   cleanErrors('final-restart')
   await stop()
   fs.writeFileSync(path.join(evidence,'backend-log-check.json'),JSON.stringify({unhandledExceptions:0,missingActionHandlers:0,logs:fs.readdirSync(evidence).filter(file=>file.endsWith('-runtime.log'))},null,2))
-  fs.writeFileSync(path.join(evidence,'results.json'),JSON.stringify({finished:new Date().toISOString(),results,backupTiddlers:exported.length,quickOpenRounds:2,backendUnhandledExceptions:0,missingActionHandlers:0},null,2))
+  fs.writeFileSync(path.join(evidence,'results.json'),JSON.stringify({finished:new Date().toISOString(),results,backupTiddlers:exported.length,quickOpenRounds:2,historyRounds:2,markdownRounds:2,backendUnhandledExceptions:0,missingActionHandlers:0},null,2))
   log('PASS: both full rounds, actions, export and complete restart persistence')
 } finally {
   try {await stop()}
@@ -291,6 +297,71 @@ try {
 }
 
 async function requestFlush() {return evaluate(`fetch('/api/dopame/flush').then(r=>r.json())`)}
+
+function getHistory(title) {return evaluate(`fetch('/api/dopame/history?title='+encodeURIComponent(${JSON.stringify(title)})).then(r=>r.json())`).groups[0]?.versions || []}
+function select(role,name,value) {cli(['act',ref(role,name),'select',value])}
+async function checkHistoryAndMarkdown(pass) {
+  const title=`History notebook ${pass}`,tag=`History-${pass}`,updated=portableSource+`\n\nUpdated revision ${pass}`
+  action('save_tiddler',{title,text:portableSource,tags:[tag]});await diskWait(title,'Portable notebook')
+  edit(title);input('textbox','Tiddler content',updated);click('button','Confirm changes to this tiddler')
+  await diskWait(title,`Updated revision ${pass}`)
+  let versions=getHistory(title),old=versions.find(v=>v.action==='update'&&v.text===portableSource)
+  assert(old);assert(old.created && old.modified);assert(old.tags.includes(tag));assert.match(old.revisionId,/^[a-f0-9]{64}$/)
+  click('button','History');select('combobox','History tiddler',title);select('combobox','History version',old.revisionId)
+  assert.equal(evaluate(`document.querySelector('.dopame-history pre').textContent`),portableSource)
+  click('button','Restore this version')
+  wait(`document.querySelector('.dopame-history [role=status]').textContent.includes(${JSON.stringify(title)})`)
+  await diskWait(title,'Portable notebook');assert(!disk(title).text.includes('Updated revision'))
+  assert(getHistory(title).some(v=>v.text===updated),'Rollback must protect the current version')
+  shot(`pass${pass}-history-rollback`)
+  click('button','Close');edit(title);click('button','Delete this tiddler');click('button','Confirm delete')
+  await diskWait(title,null)
+  versions=getHistory(title);const deleted=versions.find(v=>v.action==='delete'&&v.text===portableSource)
+  assert(deleted)
+  click('button','History');select('combobox','History tiddler',title);select('combobox','History version',deleted.revisionId)
+  click('button','Restore this version')
+  wait(`document.querySelector('.dopame-history [role=status]').textContent.includes(${JSON.stringify(title)})`)
+  await diskWait(title,'Portable notebook');shot(`pass${pass}-history-deleted-restored`)
+  const folder=path.join(data,'history'),folders=fs.readdirSync(folder)
+  assert(folders.every(name=>/^[a-f0-9]{64}$/.test(name)))
+  const records=folders.flatMap(name=>fs.readdirSync(path.join(folder,name)).filter(file=>file.endsWith('.json')).map(file=>JSON.parse(fs.readFileSync(path.join(folder,name,file),'utf8'))))
+  assert(records.some(record=>record.title===title&&record.action==='delete'))
+  const startingChinese=chinese
+  await switchLanguage(!startingChinese,'w2')
+  assert(tree().includes(`dialog "${chinese ? '历史版本' : 'History'}"`))
+  assert(tree().includes(`button "${chinese ? '恢复此版本' : 'Restore this version'}"`))
+  assert(tree().includes(`combobox "${chinese ? '历史快照' : 'History version'}"`))
+  shot(`pass${pass}-history-live-language`)
+  await switchLanguage(startingChinese,'w2')
+  cli(['act','w1','key','escape'])
+  assert.equal(evaluate(`document.activeElement?.dataset.dopame`),'history')
+  wait(`($tw.wiki.getTiddlerText(${JSON.stringify(title)})||'').includes('Portable notebook')`,'tiddlywiki#2')
+  click('button','Stats and backup');select('combobox','Markdown export scope',title)
+  const single=path.join(evidence,`pass${pass}-single.md`)
+  cli(['choose','save',single]);click('button','Export Markdown (.md)')
+  wait(`document.querySelector('.dopame-dialog [role=status]').textContent.startsWith('${chinese ? '已导出 Markdown：' : 'Markdown exported:'}')`)
+  const markdown=fs.readFileSync(single,'utf8'),front=markdown.split('---')[1]
+  assert(front.includes('title: '+JSON.stringify(title)));assert(front.includes('tags: '+JSON.stringify([tag])))
+  assert(front.includes('created: "'));assert(front.includes('modified: "'))
+  for(const token of ['## Portable notebook','**Bold note**','*Italic note*','`literal code`','- first item','1. numbered item','[TiddlyWiki](https://tiddlywiki.com/)','[[Other Note]]','> quoted note',"const url='https://example.com'; // keep code"])
+    assert(markdown.includes(token),token)
+  shot(`pass${pass}-markdown-exported`)
+  cli(['choose','save','--cancel']);click('button','Export Markdown (.md)')
+  wait(`document.querySelector('.dopame-dialog [role=status]').textContent === '${chinese ? '已取消 Markdown 导出。' : 'Markdown export cancelled.'}'`)
+  select('combobox','Markdown export scope','')
+  const all=path.join(evidence,`pass${pass}-all.md`)
+  cli(['choose','save',all]);click('button','Export Markdown (.md)')
+  wait(`document.querySelector('.dopame-dialog [role=status]').textContent.startsWith('${chinese ? '已导出 Markdown：' : 'Markdown exported:'}')`)
+  assert(fs.readFileSync(all,'utf8').includes('## Contents'))
+  assert(fs.readFileSync(all,'utf8').includes(title))
+  click('button','Close')
+  click('button','Quick open');click('option','History')
+  wait(`!!document.querySelector('.dopame-history')`);cli(['act','w1','key','escape'])
+  click('button','Quick open');cli(['choose','save','--cancel']);click('option','Export Markdown (.md)')
+  wait(`document.querySelector('#dopame-status').textContent === '${chinese ? '已取消 Markdown 导出。' : 'Markdown export cancelled.'}'`)
+  fs.writeFileSync(path.join(evidence,`pass${pass}-history-markdown.json`),JSON.stringify({title,oldRevision:old.revisionId,deletedRevision:deleted.revisionId,rollbackProtectsCurrent:true,restoredDeleted:true,historyOnDisk:true,liveLanguage:true,escapeFocus:true,markdownSingle:single,markdownAll:all,markdownCancel:true,quickCommands:true},null,2))
+  log(`Pass ${pass}: persistent history, rollback guard, deleted restore, live language and single/all/cancel Markdown exports passed`)
+}
 
 async function checkQuickOpen(pass,title,tag,keyword) {
   const openingChinese=chinese
@@ -358,8 +429,8 @@ async function checkQuickOpen(pass,title,tag,keyword) {
   shot(`pass${pass}-quick-open-live-language`)
   cli(['act','w1','key','escape'])
   assert(!evaluate(`!!document.querySelector('[aria-modal=true]')`))
-  fs.writeFileSync(path.join(evidence,`pass${pass}-quick-open.json`),JSON.stringify({language:chinese?'zh-Hans':'en-GB',button:true,shortcut:true,titleFuzzy:true,body:true,tag:true,arrowsEnter:true,pointerJump:true,commands:4,keyboardCommand:true,tabFocusTrap:true,liveLanguage:true,escapeFocus:true,modalConflict:false},null,2))
-  log(`Pass ${pass}: Quick open button/Ctrl+K, title/tag/body search, keyboard/click navigation, four commands, live cross-window translation and Escape passed`)
+  fs.writeFileSync(path.join(evidence,`pass${pass}-quick-open.json`),JSON.stringify({language:chinese?'zh-Hans':'en-GB',button:true,shortcut:true,titleFuzzy:true,body:true,tag:true,arrowsEnter:true,pointerJump:true,commands:6,keyboardCommand:true,tabFocusTrap:true,liveLanguage:true,escapeFocus:true,modalConflict:false},null,2))
+  log(`Pass ${pass}: Quick open button/Ctrl+K, title/tag/body search, keyboard/click navigation, six commands, live cross-window translation and Escape passed`)
 }
 async function restartAndVerify(pass) {
   // Both windows close before acdev stop. The last close ends this standalone session.
@@ -371,6 +442,9 @@ async function restartAndVerify(pass) {
   assert(tree().includes(chinese ? 'button "切换为英文"' : 'button "Switch to Simplified Chinese"'))
   log(`Restart ${pass}: language persisted as ${chinese ? 'zh-Hans' : 'en-GB'}`)
   for(let i=1;i<=pass;i++) {
+    assert(disk(`History notebook ${i}`)?.text.includes('Portable notebook'))
+    assert(getHistory(`History notebook ${i}`).some(v=>v.action==='delete'))
+    assert(evaluate(`($tw.wiki.getTiddlerText('History notebook ${i}')||'').includes('Portable notebook')`))
     assert.equal(evaluate(`$tw.wiki.getTiddler('migration-image-${i}.png').fields.type`),'image/png')
     input('searchbox','Search tiddlers',`migration-image-${i}.png`)
     click('link',`migration-image-${i}.png`)
