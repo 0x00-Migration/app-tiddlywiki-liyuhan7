@@ -5,13 +5,13 @@
     "": {
       "name": "tiddlywiki-dopame",
       "devDependencies": {
-        "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz",
+        "@acde/api": "file:./.acde-sdk",
         "vite": "8.4.1",
       },
     },
   },
   "packages": {
-    "@acde/api": ["@acde/api@https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz", {}, "sha512-qTk5DgSK9nDsJubIn2r59bMns4h4Ip020hq9qBWA1v0hp15NrGZ1/Th8E1BS8+k1tvuAlJb0L+wZGk+NfOLIKQ=="],
+    "@acde/api": ["@acde/api@file:.acde-sdk", {}],
 
     "@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 

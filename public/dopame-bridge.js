@@ -1,9 +1,6 @@
 import { open } from 'acde:open'
 import { window as appWindow } from 'acde:window'
-
-// acdev 0.1.3 predates this module in its static whitelist; the OS resolves it at runtime.
-const actionsModule = 'acde:actions'
-const { actions } = await import(actionsModule)
+import { actions } from 'acde:actions'
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const pingKey = 'dopame-tiddlywiki-saved'
@@ -18,7 +15,12 @@ const translations = {
   'Failed: {0}':'操作失败：{0}', 'Opened in default browser: {0}':'已在默认浏览器打开：{0}',
   'Backup saved: {0} tiddlers (including image data).':'备份已保存：{0} 个条目（包含图片数据）。',
   'Backup cancelled.':'已取消备份。', 'Backup failed: {0}':'备份失败：{0}', 'TiddlyWiki JSON':'TiddlyWiki JSON 备份',
-  'User tags':'用户标签', 'System tags':'系统标签'
+  'User tags':'用户标签', 'System tags':'系统标签',
+  'Quick open':'快速跳转', 'Quick search tiddlers and commands':'快速搜索条目与命令',
+  'Quick results':'快速跳转结果', 'Commands':'快捷命令', 'New tiddler':'新建条目',
+  'Switch language':'切换中英文', 'Loading tiddlers…':'正在加载条目…',
+  '{0} results · ↑ ↓ to select, Enter to open':'{0} 个结果 · ↑ ↓ 选择，回车打开',
+  'No matching tiddlers or commands.':'没有匹配的条目或命令。'
 }
 const isChinese = () => (window.$tw?.wiki.getTiddlerText('$:/language','') || '').includes('zh-Hans')
 function translate(key, ...values) {
@@ -128,29 +130,16 @@ handle('search_tiddlers', async (args, $tw) => {
   return {total: results.length, results: results.slice(0, args.limit || 50)}
 })
 
-async function statsPanel() {
-  await saved()
-  const stats = await request('/api/dopame/stats')
+function modal(markup) {
+  if(document.querySelector('[aria-modal="true"]')) return null
   const previous = document.activeElement
   const backdrop = document.createElement('div')
   backdrop.className = 'dopame-backdrop'
   backdrop.style.top = `${window.scrollY}px`
   const oldOverflow = document.body.style.overflow
   document.body.style.overflow = 'hidden'
-  backdrop.innerHTML = `<section class="dopame-dialog" role="dialog" aria-label="Stats and backup" aria-modal="true">
-    <h2>Stats &amp; backup</h2><div class="dopame-stats"></div>
-    <p role="status" aria-live="polite"></p><div class="dopame-dialog-controls">
-    <button type="button" data-close>Close</button><button type="button" class="dopame-primary" data-backup>Export JSON backup</button></div></section>`
-  const grid = backdrop.querySelector('.dopame-stats')
-  for (const [label, value] of [['Tiddlers',stats.tiddlers],['Tags',stats.tags],['Images & media',stats.binary],['Stored data',`${(stats.diskBytes/1024).toFixed(1)} KB`]]) {
-    const item = document.createElement('div'); item.className = 'dopame-stat'
-    const number = document.createElement('strong'); number.textContent = value
-    const caption = document.createElement('span'); localise(caption,label)
-    item.append(number, caption); grid.append(item)
-  }
-  localise(backdrop.querySelector('h2'),'Stats & backup')
+  backdrop.innerHTML = markup
   localise(backdrop.querySelector('[data-close]'),'Close')
-  localise(backdrop.querySelector('[data-backup]'),'Export JSON backup')
   const siblings = [...document.body.children].map(node => ({node, inert: node.inert}))
   siblings.forEach(({node}) => {node.inert = true})
   function close() {
@@ -159,13 +148,42 @@ async function statsPanel() {
     document.body.style.overflow = oldOverflow
     siblings.forEach(({node, inert}) => {node.inert = inert})
     if (previous?.isConnected) previous.focus()
+    else document.querySelector('[data-dopame="quick-open"]')?.focus()
+    if(backdrop.querySelector('.dopame-quick')) quickRefresh = null
   }
-  const buttons = [...backdrop.querySelectorAll('button')]
   function key(event) {
-    if (event.key === 'Escape') {event.preventDefault(); close()}
-    if (event.key === 'Tab') {event.preventDefault(); buttons[document.activeElement === buttons[0] ? 1 : 0].focus()}
+    if (event.key === 'Escape') {event.preventDefault(); event.stopImmediatePropagation(); close()}
+    if (event.key === 'Tab') {
+      const controls=[...backdrop.querySelectorAll('input,button')].filter(node => !node.disabled && node.tabIndex >= 0)
+      const index=controls.indexOf(document.activeElement)
+      event.preventDefault()
+      controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus()
+    }
   }
   backdrop.querySelector('[data-close]').onclick = close
+  document.body.append(backdrop)
+  document.addEventListener('keydown', key, true)
+  return {backdrop,close}
+}
+
+async function statsPanel() {
+  await saved()
+  const stats = await request('/api/dopame/stats')
+  const panel=modal(`<section class="dopame-dialog" role="dialog" aria-label="Stats and backup" aria-modal="true">
+    <h2>Stats &amp; backup</h2><div class="dopame-stats"></div>
+    <p role="status" aria-live="polite"></p><div class="dopame-dialog-controls">
+    <button type="button" data-close>Close</button><button type="button" class="dopame-primary" data-backup>Export JSON backup</button></div></section>`)
+  if(!panel) return
+  const {backdrop}=panel
+  const grid = backdrop.querySelector('.dopame-stats')
+  for (const [label, value] of [['Tiddlers',stats.tiddlers],['Tags',stats.tags],['Images & media',stats.binary],['Stored data',`${(stats.diskBytes/1024).toFixed(1)} KB`]]) {
+    const item = document.createElement('div'); item.className = 'dopame-stat'
+    const number = document.createElement('strong'); number.textContent = value
+    const caption = document.createElement('span'); localise(caption,label)
+    item.append(number, caption); grid.append(item)
+  }
+  localise(backdrop.querySelector('h2'),'Stats & backup')
+  localise(backdrop.querySelector('[data-backup]'),'Export JSON backup')
   backdrop.querySelector('[data-backup]').onclick = async () => {
     const output = backdrop.querySelector('[role=status]')
     try {
@@ -181,11 +199,122 @@ async function statsPanel() {
       else {localise(output,'Backup failed: {0}',error.message); console.error(error)}
     }
   }
-  document.body.append(backdrop)
   refreshLanguage()
-  document.addEventListener('keydown', key, true)
-  buttons[0].focus()
+  backdrop.querySelector('[data-close]').focus()
 }
+
+async function toggleLanguage() {
+  const $tw = await tw()
+  $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler('$:/language'), {
+    title:'$:/language', text:isChinese() ? '$:/languages/en-GB' : '$:/languages/zh-Hans'
+  },$tw.wiki.getModificationFields()))
+  await saved()
+  status('Language saved')
+}
+
+let quickRefresh = null
+async function quickOpen() {
+  const $tw = await tw()
+  const panel=modal(`<section class="dopame-dialog dopame-quick" role="dialog" aria-modal="true">
+    <h2></h2><input type="search" autocomplete="off" aria-controls="dopame-quick-results">
+    <p role="status" aria-live="polite"></p><div id="dopame-quick-results" role="listbox"></div>
+    <div class="dopame-dialog-controls"><button type="button" data-close>Close</button></div></section>`)
+  if(!panel) return
+  const {backdrop,close}=panel, search=backdrop.querySelector('input'), list=backdrop.querySelector('[role=listbox]')
+  const output=backdrop.querySelector('[role=status]')
+  let entries=[], selected=0, tiddlers=[]
+  const commands=[
+    ['New tiddler',() => {
+      const label=$tw.language.getString('Buttons/NewTiddler/Caption')
+      const button=[...document.querySelectorAll('button[aria-label]')].find(node => node.getAttribute('aria-label') === label)
+      if(!button) throw new Error('New tiddler button unavailable')
+      button.click()
+    }],
+    ['Sync now',async () => {await syncNow(); status('Sync requested')}],
+    ['Switch language',toggleLanguage], ['Stats and backup',statsPanel]
+  ]
+  function select(index) {
+    selected=(index+entries.length)%entries.length
+    list.querySelectorAll('[role=option]').forEach((node,i) => {
+      attribute(node,'aria-selected',String(i===selected))
+      node.tabIndex=i===selected ? 0 : -1
+    })
+    if(entries.length) {
+      attribute(search,'aria-activedescendant',`dopame-quick-${selected}`)
+      list.children[selected]?.scrollIntoView({block:'nearest'})
+    } else search.removeAttribute('aria-activedescendant')
+  }
+  async function run(index) {
+    const entry=entries[index]
+    if(!entry) return
+    close()
+    try {
+      if(entry.command) await entry.command()
+      else {
+        new $tw.Story().navigateTiddler(entry.title)
+        // Story rendering is deferred to the wiki change event.
+        await pause(50)
+        const frame=[...document.querySelectorAll('[data-tiddler-title]')].find(node => node.dataset.tiddlerTitle===entry.title)
+        if(frame) {frame.tabIndex=-1;frame.focus();frame.scrollIntoView({block:'nearest'})}
+      }
+    } catch(error) {report(error)}
+  }
+  function matches(value,query) {
+    value=value.toLowerCase()
+    if(value.includes(query)) return true
+    let i=0
+    for(const character of value) if(character===query[i]) i++
+    return i===query.length
+  }
+  function render() {
+    const query=search.value.trim().toLowerCase()
+    attribute(backdrop.querySelector('[role=dialog]'),'aria-label',translate('Quick open'))
+    localise(backdrop.querySelector('h2'),'Quick open')
+    attribute(search,'aria-label',translate('Quick search tiddlers and commands'))
+    attribute(list,'aria-label',translate('Quick results'))
+    entries=tiddlers.filter(t => [t.title,t.tags,t.text].some(value => matches(value || '',query)))
+      .sort((a,b) => Number(b.title.toLowerCase().includes(query))-Number(a.title.toLowerCase().includes(query)) || a.title.localeCompare(b.title))
+      .slice(0,20).map(t => ({title:t.title,detail:(t.text || '').replace(/\s+/g,' ').slice(0,120)}))
+    for(const [label,command] of commands) if(matches(`${label} ${translate(label)}`,query))
+      entries.push({title:translate(label),detail:translate('Commands'),command})
+    list.replaceChildren()
+    entries.forEach((entry,index) => {
+      const button=document.createElement('button')
+      button.type='button';button.id=`dopame-quick-${index}`;button.setAttribute('role','option')
+      button.setAttribute('aria-label',entry.title)
+      const title=document.createElement('strong');title.textContent=entry.title
+      const detail=document.createElement('span');detail.textContent=entry.detail
+      button.append(title,detail);button.onclick=() => run(index);list.append(button)
+    })
+    select(0)
+    localise(output,entries.length ? '{0} results · ↑ ↓ to select, Enter to open' : 'No matching tiddlers or commands.',entries.length)
+  }
+  search.oninput=render
+  backdrop.addEventListener('keydown',event => {
+    if(event.isComposing) return
+    if(['ArrowDown','ArrowUp'].includes(event.key) && entries.length) {
+      event.preventDefault();event.stopPropagation()
+      const current=[...list.children].indexOf(document.activeElement)
+      select((current<0 ? selected : current)+(event.key==='ArrowDown' ? 1 : -1));search.focus()
+    } else if(event.key==='Enter' && document.activeElement===search) {
+      event.preventDefault();event.stopPropagation();run(selected)
+    }
+  })
+  render();search.focus();localise(output,'Loading tiddlers…')
+  quickRefresh=render
+  try {
+    tiddlers=(await snapshot()).filter(t => !t.title.startsWith('$:/')).map(t => ({...t,
+      text:($tw.config.contentTypeInfo[t.type] || {}).encoding==='base64' ? '' : t.text}))
+    if(backdrop.isConnected) render()
+  } catch(error) {if(backdrop.isConnected) localise(output,'Failed: {0}',error.message);report(error)}
+}
+
+document.addEventListener('keydown',event => {
+  if((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='k') {
+    event.preventDefault();event.stopImmediatePropagation()
+    if(!document.querySelector('[aria-modal="true"]')) quickOpen().catch(report)
+  }
+},true)
 
 document.addEventListener('click', event => {
   const button = event.target.closest?.('[data-dopame]')
@@ -193,14 +322,8 @@ document.addEventListener('click', event => {
     const operation = {sync: async () => {await syncNow(); status('Sync requested')},
       window: async () => {const result = await open('tiddlywiki', undefined, {newWindow:true}); status('New window opened'); console.info('New window result', JSON.stringify(result))},
       stats: statsPanel,
-      language: async () => {
-        const $tw = await tw()
-        $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler('$:/language'), {
-          title:'$:/language', text:isChinese() ? '$:/languages/en-GB' : '$:/languages/zh-Hans'
-        },$tw.wiki.getModificationFields()))
-        await saved()
-        status('Language saved')
-      }}[button.dataset.dopame]
+      'quick-open': quickOpen,
+      language: toggleLanguage}[button.dataset.dopame]
     if (operation) operation().catch(report)
   }
   const link = event.target.closest?.('a[href]')
@@ -226,7 +349,7 @@ syncadaptor.getSkinnyTiddlers = callback => getSkinnyTiddlers((error,tiddlers) =
   request(`/recipes/default/tiddlers/${encodeURIComponent('$:/language')}`).then(language => {
     const preference = syncadaptor.convertTiddlerFromTiddlyWebFormat(language)
     callback(null,[...tiddlers.filter(t => t.title !== '$:/language'),preference])
-  },callback)
+  },() => callback(null,tiddlers))
 })
 for (const method of ['saveTiddler','deleteTiddler']) {
   const adaptor = $tw.syncer.syncadaptor, original = adaptor[method].bind(adaptor)
@@ -240,14 +363,14 @@ function refreshLanguage() {
   const chinese = isChinese()
   attribute(document.documentElement,'lang',chinese ? 'zh-Hans' : 'en-GB')
   for(const [selector,label] of [
-    ['input[type=search]','Search tiddlers'], ['input.tc-titlebar','Tiddler title'],
+    ['input[type=search]:not([aria-controls="dopame-quick-results"])','Search tiddlers'], ['input.tc-titlebar','Tiddler title'],
     ['textarea.tc-edit-texteditor','Tiddler content'], ['.tc-edit-tags input','Add tag'],
     ['.dopame-toolbar','Wiki desktop tools']
   ]) document.querySelectorAll(selector).forEach(node => attribute(node,'aria-label',translate(label)))
   document.querySelectorAll('.dopame-dialog[role=dialog]').forEach(node => {
     if(node.querySelector('[data-backup]')) attribute(node,'aria-label',translate('Stats and backup'))
   })
-  for(const [kind,caption,label] of [['sync','Sync now','Sync now'],['window','New window','New window'],['stats','Stats & backup','Stats and backup']]) {
+  for(const [kind,caption,label] of [['sync','Sync now','Sync now'],['window','New window','New window'],['stats','Stats & backup','Stats and backup'],['quick-open','Quick open','Quick open']]) {
     document.querySelectorAll(`[data-dopame=${kind}]`).forEach(node => {
       text(node,translate(caption)); attribute(node,'aria-label',translate(label))
     })
@@ -271,6 +394,6 @@ function refreshLanguage() {
     text(node,translate(node.dataset.dopameText,...JSON.parse(node.dataset.dopameValues))))
 }
 new MutationObserver(refreshLanguage).observe(document.body,{childList:true,subtree:true})
-$tw.wiki.addEventListener('change', changes => {if(changes['$:/language']) refreshLanguage()})
+$tw.wiki.addEventListener('change', changes => {if(changes['$:/language']) {refreshLanguage();quickRefresh?.()}})
 refreshLanguage()
 console.info('Dopame TiddlyWiki bridge ready; five actions registered')

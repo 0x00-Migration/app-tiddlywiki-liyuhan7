@@ -22,6 +22,14 @@ type: text/css
 .dopame-toolbar button[data-dopame="language"] { min-width: 44px; white-space: nowrap; }
 .dopame-dialog-controls { flex-wrap: wrap; }
 
+.dopame-quick { width: 600px; }
+.dopame-quick input[type="search"] { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid #bccbd8; border-radius: 5px; font: inherit; }
+.dopame-quick input:focus-visible { outline: 3px solid #e9ad46; outline-offset: 2px; }
+.dopame-quick [role="listbox"] { max-height: 40vh; overflow-y: auto; }
+.dopame-quick button[role="option"] { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; box-sizing: border-box; text-align: left; margin: 3px 0; }
+.dopame-quick button[aria-selected="true"] { background: #edf4fb; border-color: #6b91b4; }
+.dopame-quick button span { color: #567080; font-size: 12px; overflow-wrap: anywhere; }
+
 /* Explicit flex boxes keep libacde's painted tabs and pointer hit areas aligned. */
 .tc-sidebar-tabs-main > .tc-tab-buttons {
 	display: flex;

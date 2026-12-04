@@ -16,15 +16,22 @@ tar -xzf /tmp/bun-npm.tgz -C /tmp/bun-npm
 install -m 755 /tmp/bun-npm/package/bin/bun "$HOME/.bun/bin/bun"
 export PATH="$HOME/.bun/bin:$HOME/.acdev/bin:$PATH"
 test "$(bun --version)" = '1.4.5'
-export ACDEV_VERSION=0.1.3
-curl -fsSL https://pkgs.dopame.ai/acdev/install.sh | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
+export ACDEV_VERSION=1.2.3
+export ACDEV_DIST=https://dl.0x00.community/agentcomputer/acdev
+curl -fsSL "$ACDEV_DIST/install.sh" | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
 acdev --version
 mkdir -p /work
+if [ -n "${CI_SOURCE_ARCHIVE:-}" ]; then
+tar -C /work -xf "$CI_SOURCE_ARCHIVE"
+else
 tar -C /src --exclude='./.git' --exclude='./node_modules' --exclude='./local' --exclude='./.acde' --exclude='./.acde.next' --exclude='./tests/desktop/.acde' -cf - . | tar -C /work -xf -
+fi
 fi
 test "$(bun --version)" = '1.4.5'
 acdev --version
 cd /work
+# Generate the committed lock from this SDK and package manifest in Linux only.
+rm -f bun.lock
 bun install
 cp bun.lock /out/bun.lock
 # These are the template CI steps, in the same order and with its pinned CLI.
@@ -32,12 +39,12 @@ bun install --frozen-lockfile
 bun scripts/verify-patches.mjs
 acdev check --platform linux
 acdev build
-bun scripts/finalize-package.mjs
+bun scripts/verify-package.mjs
 cp .acde/package.json /out/package.json
 bun -e '
 const fs=require("fs"),assert=require("assert/strict");
 const base=".acde/backend/tiddlywiki";
-const dirs=["core","core-server","plugins","themes","boot","editions/server","languages"];
+const dirs=["core","core-server","plugins","themes","boot","editions/server","languages/zh-Hans"];
 const counts=Object.fromEntries(dirs.map(dir=>{assert(fs.statSync(`${base}/${dir}`).isDirectory());return[dir,fs.readdirSync(`${base}/${dir}`,{recursive:true}).length]}));
 assert(fs.existsSync(`${base}/package.json`));assert(fs.existsSync(`${base}/tiddlywiki.js`));
 const manifest=JSON.parse(fs.readFileSync(".acde/package.json","utf8"));
@@ -95,4 +102,7 @@ for attempt in $(seq 1 100); do
   sleep 0.1
 done
 bun -e 'const t=await Bun.file("/out/linux-language-restart.json").json(); if(t.text!=="$:/languages/zh-Hans") throw new Error("Language did not survive restart")'
+if grep -Eiq 'Unhandled(Rejection|PromiseRejection)|uncaught|(^|[[:space:]])at .+:[0-9]+:[0-9]+' /out/linux-backend*.log; then
+  echo 'Unhandled backend exception found'; exit 1
+fi
 printf '\nCI_REHEARSAL_PASS\n'

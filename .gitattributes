@@ -1,0 +1,10 @@
+/server.js text eol=lf
+/public/* text eol=lf
+/scripts/* text eol=lf
+/.github/workflows/* text eol=lf
+/.acde-sdk/** text eol=lf
+/package.json text eol=lf
+/bun.lock text eol=lf
+/README.md text eol=lf
+/tiddlywiki/plugins/dopame/acde-compat/toolbar.tid text eol=lf
+/tiddlywiki/plugins/dopame/acde-compat/styles.tid text eol=lf

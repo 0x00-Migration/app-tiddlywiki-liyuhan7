@@ -11,7 +11,7 @@
     "test:acceptance": "node scripts/acceptance.mjs"
   },
   "devDependencies": {
-    "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz",
+    "@acde/api": "file:./.acde-sdk",
     "vite": "8.4.1"
   },
   "packageManager": "bun@1.4.5"

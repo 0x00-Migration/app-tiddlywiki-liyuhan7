@@ -4,6 +4,7 @@
 - **地址**：<https://github.com/TiddlyWiki/TiddlyWiki5>（原 `Jermolene/TiddlyWiki5`）
 - **版本**：`v5.4.1`（commit `d391595836e2aead565480763f9bf9eb52e29e75`，Node.js 服务器版）
 - **许可证**：`BSD-3-Clause`（原文保留于根目录 [LICENSE](LICENSE)）
+- **开发 SDK**：[.acde-sdk/](.acde-sdk/) 为 `acdev 1.2.3` 自带的类型声明，单独保留其 `AGPL-3.0-only` 许可证；TiddlyWiki 原许可证不变。
 
 ## 改了什么
 所有相对干净上游 `v5.4.1` 的源码改动均存放在 [patches/](patches/) 并已应用至 `tiddlywiki/`：
@@ -20,17 +21,18 @@
   - [server.js](server.js)：通过 `import.meta.url` 相对定位随包分发的完整 `tiddlywiki/` 目录（含 `core`、`core-server`、`plugins`、`themes`、`boot`、`languages`、`editions/server`），在 `$ACDE_APP_DATA` 根目录初始化并运行服务器版。
   - [acde.config.jsonc](acde.config.jsonc)：配置 `entry: "/"`、`multiple: true`、`capabilities: { openFiles: true, open: ["tiddlywiki"] }`、`backend.files: ["tiddlywiki"]` 及 5 项 `actions`。
   - [tiddlywiki/plugins/dopame/acde-compat/](tiddlywiki/plugins/dopame/acde-compat/) 与 [public/dopame-bridge.js](public/dopame-bridge.js)：注入侧栏快捷工具条、跨窗口同步通知、外链 `acde:open` 接管、统计与备份接口（`/api/dopame/stats|export|flush`）、编辑器无障碍名称及 `acde:actions` 处理器。
-  - [scripts/finalize-package.mjs](scripts/finalize-package.mjs) 与 [.github/workflows/check.yml](.github/workflows/check.yml)：CI 模板锁定 `acdev 0.1.3` 构建时会忽略 `backend.files` 并省略 `actions`，因此在 `acdev build` 后追加 `bun scripts/finalize-package.mjs` 按 `acde.config.jsonc` 补全产物；使用 `acdev 1.2.3` 时原生支持上述字段。
+  - [.github/workflows/check.yml](.github/workflows/check.yml)：锁定 `acdev 1.2.3`，从 `https://dl.0x00.community/agentcomputer/acdev` 安装，使用项目内 `file:./.acde-sdk` 类型声明；原生构建复制 `backend.files` 并保留五项 `actions`。[scripts/verify-package.mjs](scripts/verify-package.mjs) 只检查产物，不修改生成文件。
 - **官方中英文语言切换与跨用户开发路径**：`server.js` 自动加载随包的 `languages/zh-Hans`，并保留 `+languages/zh-Hans` 启动参数；由于上游 `v5.4.1` 不解析两段式语言参数，同时通过 `import.meta.url` 相对目录生成语言包路径供启动器加载。集成插件提供英文默认值，用户已有的 `$:/language` 条目优先；切换只更新该配置条目，沿用服务器同步与持久化。[scripts/acdev-local.mjs](scripts/acdev-local.mjs) 使用 `os.homedir()` 查找 `.acdev/current/lib/acdev/dist/cli.js`，也可由 `ACDEV_CLI` 指定入口。
 - **可重复验收**：
   - [scripts/verify-patches.mjs](scripts/verify-patches.mjs)：从固定上游提交下载所需原文件，逐一检查 `01` 至 `07` 补丁；`node scripts/verify-patches.mjs` 可在 Node.js 下运行。
-  - `npm run test:acceptance`：执行英文、中文双轮交互、双窗口同步、图片与语言完整重启持久化及五项 actions；数据独立存于 `node_modules/.tiddlywiki-acceptance/`，仅重置此验收目录，证据输出到被忽略的 `local/acceptance-bilingual/`。
+  - `npm run test:acceptance`：从空白验收数据执行英文、中文双轮交互、Quick open、双窗口同步、图片与语言完整重启持久化及五项 actions；仅重置独立的 `node_modules/.tiddlywiki-acceptance/` 验收数据，证据输出到被忽略的 `local/acceptance-final/`。
+  - 验收同时检查前端控制台、失败请求和后端运行日志，并在页面就绪后立即调用 action。
   - Windows 验收使用 Node.js 和 npm，运行期间临时切换包管理器，退出后恢复 `package.json` 与 `bun.lock`，无需安装 Bun。
-  - [scripts/ci-rehearsal.sh](scripts/ci-rehearsal.sh)：Linux 预演在一次性 Ubuntu 24.04 容器中执行，补充七份补丁检查与 Unix socket 语言持久化冒烟。
+  - [scripts/ci-rehearsal.sh](scripts/ci-rehearsal.sh)：一次性 Ubuntu 24.04 容器使用 Bun `1.4.5`、acdev `1.2.3`，执行锁文件安装、七份补丁检查、原生打包检查与 Unix socket 冷启动、语言重启持久化及后端日志检查。
 
 ## 服务
 - **随包带的**：
-  - **TiddlyWiki5** `v5.4.1` Node.js 服务器及全部运行资源（`tiddlywiki/`），由 [server.js](server.js) 拉起，应用的所有窗口共用同一个后端进程。
+  - **TiddlyWiki5** `v5.4.1` Node.js 服务器及全部运行资源（`tiddlywiki/`），由 [server.js](server.js) 拉起，各窗口共用同一应用数据目录；后端实例由运行时管理。
   - **通信方式**：后端按 `process.env.PORT || 8080` 监听（`acde.config.jsonc` 配置 `port: 8080`），在 Linux / Dopame OS 下由 `acde-listen.js` 接管映射为 **`$ACDE_APP_SOCKETS/8080.sock`**（AF_UNIX 套接字；Windows Node.js 开发环境走 acdev 私有 fd 通道），前端通过同源请求通信，不开放宿主机 TCP 端口。
   - **数据持久化**：首次启动从 `editions/server/tiddlywiki.info` 复制配置到 `$ACDE_APP_DATA/tiddlywiki.info`（启用 `tiddlywiki/tiddlyweb`、`tiddlywiki/filesystem`、`tiddlywiki/highlight`），条目与二进制图片直接存于 `$ACDE_APP_DATA/tiddlers/`（`.tid`、独立图片文件及 `.meta`），已有数据不会被覆盖。
 - **现场安装的**：无外部数据库或第三方服务依赖。
@@ -39,7 +41,7 @@
   bun install --frozen-lockfile
   acdev check --platform linux
   acdev build
-  bun scripts/finalize-package.mjs   # acdev 0.1.3 构建后补齐 backend.files 与 actions
+  bun scripts/verify-package.mjs
   ```
 
 ## 核心功能怎么验
@@ -54,7 +56,8 @@
 ![重启后图片持久化](docs/screenshots/restart-persistence.png)
 
 ## 新功能
-- **一键中英文切换**：用途：默认保留英文界面，按需切换官方简体中文维基界面及桌面扩展工具条、状态提示、编辑器无障碍名称、删除确认和统计备份弹窗。→ 验证步骤：全新数据目录启动时看到英文及 `中文` 按钮；点击 `中文` 后看到 `立即同步`、`新开窗口`、`统计与备份` 与 `English`，原版新增、编辑和删除按钮也显示中文；在第二个窗口观察语言自动同步，在统计弹窗导出 JSON 并检查中文结果提示；删除条目检查 `确认删除 / 取消`；关闭全部窗口并 `acdev stop` 后重启仍为中文，点击 `English` 恢复英文。语言选择保存到 `$ACDE_APP_DATA/tiddlers/` 中标题为 `$:/language` 的 `.tid` 文件，已有条目与图片保持原样。
+- **一键中英文切换**：用途：默认保留英文界面，按需切换官方简体中文维基界面及桌面扩展工具条、状态提示、编辑器无障碍名称、删除确认和统计备份弹窗。→ 验证步骤：全新数据目录启动时看到英文及 `中文` 按钮；点击 `中文` 后看到 `立即同步`、`快速跳转`、`新开窗口`、`统计与备份` 与 `English`，原版新增、编辑和删除按钮也显示中文；在第二个窗口观察语言自动同步，在统计弹窗导出 JSON 并检查中文结果提示；删除条目检查 `确认删除 / 取消`；关闭全部窗口并 `acdev stop` 后重启仍为中文，点击 `English` 恢复英文。语言选择保存到 `$ACDE_APP_DATA/tiddlers/` 中标题为 `$:/language` 的 `.tid` 文件，已有条目与图片保持原样。
+- **全局快速跳转与命令面板**：用途：`Ctrl+K` 或侧栏 `Quick open / 快速跳转` 打开面板，按标题、标签与正文模糊检索普通条目，并执行新建、同步、切换语言、统计备份四项命令。→ 验证步骤：输入正文关键词，按 `↑`/`↓` 与 `Enter` 或点击结果，确认条目在故事流打开并获得焦点；清空输入后执行快捷命令；保持面板打开，在另一窗口切换语言，确认面板即时翻译；按 `Escape` 关闭并恢复焦点。已打开确认框或统计框时，快捷键保持当前弹窗。
 - **桌面同步与多窗口快捷栏**：用途：在侧栏顶部集中提供手动立即同步与一键新开同应用窗口，配合跨窗口保存通知与窗口激活自动同步，降低多窗口编辑操作成本。→ 验证步骤：点击 `New window` 打开第二个独立窗口；在窗口 A 保存条目后观察窗口 B 自动刷新，或点击 `Sync now` 看到状态栏提示 `Sync requested`。
 - **统计与一键 JSON 备份面板**：用途：汇总当前普通条目数、标签数、图片/媒体数与 `tiddlers/` 磁盘占用，并通过系统文件选择器导出包含图片完整数据的 JSON 备份（不含 `$:/` 系统配置与草稿）。→ 验证步骤：点击侧栏 `Stats & backup` 查看各项计数；点击 `Export JSON backup` 选择保存位置，状态提示 `Backup saved: ...` 且生成可解析的 JSON 备份文件。
 
@@ -63,7 +66,8 @@
 ## 总管
 - **总管能操作**：
   - [public/dopame-bridge.js](public/dopame-bridge.js) 为原版核心输入框补充可读无障碍名称：`Search tiddlers`（搜索框）、`Tiddler title`（标题）、`Tiddler content`（正文）、`Add tag`（添加标签）。
-  - 侧栏工具条提供 `role="toolbar"`（`Wiki desktop tools`）及语义按钮 `Sync now`、`New window`、`Stats & backup`；同步状态按钮命名为 `Server status / sync now`；标签胶囊为原生 `button`。
+  - 侧栏工具条提供 `role="toolbar"`（`Wiki desktop tools`）及语义按钮 `Sync now`、`New window`、`Quick open`；`Stats & backup` 的可见文字对应无障碍名称 `Stats and backup`；同步状态按钮命名为 `Server status / sync now`；标签胶囊为原生 `button`。
+  - 快速跳转面板为 `dialog "Quick open / 快速跳转"`、`aria-modal="true"`，搜索框名 `Quick search tiddlers and commands / 快速搜索条目与命令`，结果为 `listbox "Quick results / 快速跳转结果"` 与按条目或命令名称命名的原生 `button[role="option"]`；有关闭按钮、实时状态、键盘选择与焦点恢复。
   - 页内确认弹窗与统计备份面板均采用 `role="dialog"`、`aria-modal="true"` 及明确按钮名（`Confirm delete`、`Cancel`、`Close`、`Export JSON backup`）。
   - 语言按钮在英文模式下的名称为 `Switch to Simplified Chinese`（可见文字 `中文`），中文模式下为 `切换为英文`（可见文字 `English`）。英文模式沿用原有全部英文无障碍名称；中文模式提供 `搜索条目`、`条目标题`、`条目正文`、`添加标签` 及对应中文工具按钮名称。
 - **总管能调用**（在 [acde.config.jsonc](acde.config.jsonc) 声明并由 [public/dopame-bridge.js](public/dopame-bridge.js) 通过 `acde:actions` 注册，需支持 `acde:actions` 的运行时如 `acdev 1.2.3`；仅操作非 `$:/` 普通条目，写操作等待服务端落盘完成后返回）：

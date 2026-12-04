@@ -5,6 +5,7 @@ list-before: $:/core/ui/SideBarSegments/search
 <div class="dopame-toolbar" role="toolbar" aria-label="Wiki desktop tools">
 <button type="button" data-dopame="sync" aria-label="Sync now">Sync now</button>
 <button type="button" data-dopame="window" aria-label="New window">New window</button>
+<button type="button" data-dopame="quick-open" aria-label="Quick open" aria-keyshortcuts="Control+k">Quick open</button>
 <button type="button" data-dopame="stats" aria-label="Stats and backup">Stats &amp; backup</button>
 <button type="button" data-dopame="language" aria-label="Switch to Simplified Chinese" lang="zh-Hans">中文</button>
 </div>

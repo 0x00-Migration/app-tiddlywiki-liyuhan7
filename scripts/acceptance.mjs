@@ -10,6 +10,7 @@ const root = fileURLToPath(new URL('../',import.meta.url))
 process.env.ACDEV_LOCAL_PROFILE = '.tiddlywiki-acceptance'
 const runtime = path.join(root,'node_modules',process.env.ACDEV_LOCAL_PROFILE)
 const evidence = path.join(runtime,'evidence')
+fs.rmSync(evidence,{recursive:true,force:true})
 fs.mkdirSync(evidence,{recursive:true})
 const data = path.join(runtime,'data/acde/apps/tiddlywiki')
 const transcript = path.join(evidence,'transcript.txt')
@@ -23,7 +24,9 @@ const names = {
   'Add tag':'添加标签', 'add':'添加', 'More':'更多', 'Tags':'标签', 'Import':'导入',
   'Search tiddlers':'搜索条目', 'Sync now':'立即同步', 'New window':'新开窗口',
   'Server status / sync now':'服务器状态 / 立即同步', 'Stats and backup':'统计与备份',
-  'Export JSON backup':'导出 JSON 备份', 'Close':'关闭', 'Cancel':'取消', 'Confirm delete':'确认删除'
+  'Export JSON backup':'导出 JSON 备份', 'Close':'关闭', 'Cancel':'取消', 'Confirm delete':'确认删除',
+  'Quick open':'快速跳转', 'Quick search tiddlers and commands':'快速搜索条目与命令',
+  'Quick results':'快速跳转结果', 'New tiddler':'新建条目', 'Switch language':'切换中英文'
 }
 function log(text) {console.log(text); fs.appendFileSync(transcript,text+'\n')}
 function cli(args,input,allowFail=false) {
@@ -86,15 +89,20 @@ function cleanErrors(label) {
   fs.writeFileSync(path.join(evidence,label+'-console.txt'),errors || '0 console errors\n')
   fs.writeFileSync(path.join(evidence,label+'-network.txt'),failures || '0 failed requests\n')
 }
-let dev, devLog
+let dev, devLog, launches=0
 async function start(label) {
+  label += `-${++launches}`
   devLog=fs.openSync(path.join(evidence,label+'-runtime.log'),'w')
   dev=spawn(process.execPath,['scripts/acdev-local.mjs','dev','--desktop','./tests/desktop','--headless'],{cwd:root,stdio:['ignore',devLog,devLog],windowsHide:true})
   const deadline=Date.now()+180000
   while(Date.now()<deadline) {
     await sleep(2000)
     const r=cli(['eval','tiddlywiki#1','-'],`!!(window.$tw?.syncer && document.querySelector('[data-dopame]') && $tw.wiki.getTiddlerText('$:/status/IsLoggedIn') === 'yes')`,true)
-    if(r==='true') {log(`${label}: runtime ready`); return}
+    if(r==='true') {
+      assert(Array.isArray(action('list_tiddlers').tiddlers))
+      log(`${label}: first action call succeeded immediately after page readiness`)
+      return
+    }
     if(dev.exitCode !== null) throw new Error('Runtime exited: '+fs.readFileSync(path.join(evidence,label+'-runtime.log'),'utf8'))
   }
   throw new Error('Runtime did not become ready')
@@ -103,6 +111,10 @@ async function stop() {
   cli(['stop'],undefined,true)
   if(dev) {await Promise.race([new Promise(resolve=>dev.once('exit',resolve)),sleep(6000)]); dev=null}
   if(devLog) {fs.closeSync(devLog);devLog=null}
+  for(const file of fs.readdirSync(evidence).filter(name => name.endsWith('-runtime.log'))) {
+    const runtimeLog=fs.readFileSync(path.join(evidence,file),'utf8')
+    assert(!/Unhandled(Rejection|PromiseRejection)|uncaught|\bat .+:\d+:\d+|no handler|unregistered action|registered no handler/i.test(runtimeLog),file+' contains a backend exception or missing action handler')
+  }
 }
 // A deterministic, visibly sized binary PNG fixture (no external image dependency).
 function png(file) {
@@ -126,6 +138,8 @@ try {
   }
   cli(['check','--platform','linux'])
   cli(['build'])
+  const native=spawnSync(process.execPath,['scripts/verify-package.mjs'],{cwd:root,encoding:'utf8'})
+  assert.equal(native.status,0,native.stdout+native.stderr);log(native.stdout.trim())
   log('Windows acdev 1.2.3: check --platform linux + build exited 0 on Node.js')
   await start('pass1')
   assert.equal(evaluate(`$tw.wiki.getTiddlerText('$:/language')`),'$:/languages/en-GB')
@@ -174,6 +188,7 @@ try {
     click('button',tag)
     assert(tree().includes(title))
     log(`Pass ${pass}: tag view contains the saved tiddler`)
+    await checkQuickOpen(pass,title,tag,keyword)
     click('button','Sync now')
     // The original sidebar cloud control must initiate a pull itself.
     const syncBefore=evaluate('$tw.syncer.timestampLastSyncFromServer.valueOf()','tiddlywiki#2')
@@ -217,6 +232,9 @@ try {
     edit(title)
     click('button','Delete this tiddler')
     assert(tree().includes(`dialog "${chinese ? '确认删除' : 'Confirm delete'}"`))
+    cli(['act','w1','key','ctrl+k'])
+    assert.equal(evaluate(`document.querySelectorAll('[aria-modal=true]').length`),1)
+    assert(!evaluate(`!!document.querySelector('.dopame-quick')`),'Delete confirmation keeps control of the modal')
     assert(tree().includes(title),'The confirmation must identify the exact target tiddler')
     shot(`pass${pass}-delete-dialog`)
     click('button','Cancel')
@@ -258,17 +276,91 @@ try {
   cleanErrors('english-restored')
   await restartAndVerify(2)
   cleanErrors('final-restart')
-  fs.writeFileSync(path.join(evidence,'results.json'),JSON.stringify({finished:new Date().toISOString(),results,backupTiddlers:exported.length},null,2))
+  await stop()
+  fs.writeFileSync(path.join(evidence,'backend-log-check.json'),JSON.stringify({unhandledExceptions:0,missingActionHandlers:0,logs:fs.readdirSync(evidence).filter(file=>file.endsWith('-runtime.log'))},null,2))
+  fs.writeFileSync(path.join(evidence,'results.json'),JSON.stringify({finished:new Date().toISOString(),results,backupTiddlers:exported.length,quickOpenRounds:2,backendUnhandledExceptions:0,missingActionHandlers:0},null,2))
   log('PASS: both full rounds, actions, export and complete restart persistence')
 } finally {
-  await stop()
-  fs.writeFileSync(packagePath,originalPackage)
-  if(held) fs.renameSync(heldLock,lock)
-  fs.mkdirSync(path.join(root,'local/acceptance-bilingual'),{recursive:true})
-  fs.cpSync(evidence,path.join(root,'local/acceptance-bilingual'),{recursive:true})
+  try {await stop()}
+  finally {
+    fs.writeFileSync(packagePath,originalPackage)
+    if(held) fs.renameSync(heldLock,lock)
+    fs.mkdirSync(path.join(root,'local/acceptance-final'),{recursive:true})
+    fs.cpSync(evidence,path.join(root,'local/acceptance-final'),{recursive:true})
+  }
 }
 
 async function requestFlush() {return evaluate(`fetch('/api/dopame/flush').then(r=>r.json())`)}
+
+async function checkQuickOpen(pass,title,tag,keyword) {
+  const openingChinese=chinese
+  const search='Quick search tiddlers and commands'
+  const focused=() => evaluate(`document.activeElement === document.querySelector('.dopame-quick input')`)
+  const open=() => {
+    click('button','Quick open')
+    wait(`!!document.querySelector('.dopame-quick [role=option]') && !document.querySelector('.dopame-quick [role=status]').textContent.includes('…')`)
+    assert(focused()); assert(tree().includes(`listbox "${chinese ? names['Quick results'] : 'Quick results'}"`))
+  }
+  open()
+  cli(['act','w1','key','shift+tab'])
+  assert(evaluate(`document.activeElement?.hasAttribute('data-close')`),'Reverse Tab stays in the modal')
+  cli(['act','w1','key','tab'])
+  assert(focused(),'Tab returns to Quick search')
+  input('searchbox',search,`Migrat Pass ${pass}`)
+  assert(tree().includes(`option "${title}"`),'Fuzzy title search')
+  cli(['act','w1','key','escape'])
+  assert(evaluate(`document.activeElement?.dataset.dopame === 'quick-open'`),'Escape restores toolbar focus')
+  // Hide the target before jumping so a pre-existing story card cannot satisfy the test.
+  evaluate(`(() => {const story=new $tw.Story();story.saveStoryList(story.getStoryList().filter(t=>t!==${JSON.stringify(title)}));return true})()`)
+  wait(`!document.querySelector('[data-tiddler-title="${title}"]')`)
+  cli(['act','w1','key','ctrl+k'])
+  assert(focused())
+  input('searchbox',search,keyword)
+  assert(tree().includes(`option "${title}"`),'Body search')
+  cli(['act','w1','key','down up enter'])
+  wait(`!!document.querySelector('[data-tiddler-title="${title}"]') && !document.querySelector('.dopame-quick')`)
+  assert.equal(evaluate(`document.activeElement?.dataset.tiddlerTitle`),title)
+  open();input('searchbox',search,tag)
+  click('option',title)
+  assert(!evaluate(`!!document.querySelector('.dopame-quick')`))
+  open();input('searchbox',search,'zz-no-match-987')
+  assert(tree().includes(chinese ? '没有匹配的条目或命令。' : 'No matching tiddlers or commands.'))
+  input('searchbox',search,'')
+  shot(`pass${pass}-quick-open`)
+  fs.writeFileSync(path.join(evidence,`pass${pass}-quick-open-inspect.txt`),tree())
+  click('option','Sync now')
+  wait(`document.querySelector('#dopame-status').textContent === '${chinese ? '已请求同步' : 'Sync requested'}'`)
+  open();input('searchbox',search,chinese ? '立即同步' : 'Sync now')
+  cli(['act','w1','key','up enter'])
+  assert(!evaluate(`!!document.querySelector('.dopame-quick')`),'Keyboard executes the selected command')
+  open();click('option','Stats and backup')
+  wait(`!!document.querySelector('[data-backup]')`)
+  cli(['act','w1','key','ctrl+k'])
+  assert.equal(evaluate(`document.querySelectorAll('[aria-modal=true]').length`),1,'No nested modal on Ctrl+K')
+  assert(!evaluate(`!!document.querySelector('.dopame-quick')`))
+  click('button','Close')
+  open();click('option','New tiddler')
+  input('textbox','Tiddler title',`Quick command ${pass}`)
+  input('textbox','Tiddler content','Created from Quick open')
+  click('button','Confirm changes to this tiddler')
+  await diskWait(`Quick command ${pass}`,'Created from Quick open')
+  action('delete_tiddler',{title:`Quick command ${pass}`});await diskWait(`Quick command ${pass}`,null)
+  // Execute the language command, then keep A's panel open while B switches it back.
+  open();click('option','Switch language')
+  chinese=!openingChinese
+  const selected=chinese ? '$:/languages/zh-Hans' : '$:/languages/en-GB'
+  for(const web of ['tiddlywiki#1','tiddlywiki#2']) wait(`$tw.wiki.getTiddlerText('$:/language') === '${selected}' && document.documentElement.lang === '${chinese ? 'zh-Hans' : 'en-GB'}'`,web)
+  await diskWait('$:/language',selected)
+  open()
+  await switchLanguage(openingChinese,'w2')
+  wait(`document.querySelector('.dopame-quick')?.getAttribute('aria-label') === '${chinese ? '快速跳转' : 'Quick open'}'`)
+  assert(tree().includes(`searchbox "${chinese ? names[search] : search}"`))
+  shot(`pass${pass}-quick-open-live-language`)
+  cli(['act','w1','key','escape'])
+  assert(!evaluate(`!!document.querySelector('[aria-modal=true]')`))
+  fs.writeFileSync(path.join(evidence,`pass${pass}-quick-open.json`),JSON.stringify({language:chinese?'zh-Hans':'en-GB',button:true,shortcut:true,titleFuzzy:true,body:true,tag:true,arrowsEnter:true,pointerJump:true,commands:4,keyboardCommand:true,tabFocusTrap:true,liveLanguage:true,escapeFocus:true,modalConflict:false},null,2))
+  log(`Pass ${pass}: Quick open button/Ctrl+K, title/tag/body search, keyboard/click navigation, four commands, live cross-window translation and Escape passed`)
+}
 async function restartAndVerify(pass) {
   // Both windows close before acdev stop. The last close ends this standalone session.
   const windows=[...tree().matchAll(/^- window .*\[app=tiddlywiki\].*\[(w\d+)\]/gm)].map(match=>match[1])
