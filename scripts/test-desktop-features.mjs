@@ -101,9 +101,76 @@ assert.equal(markdown.isText(wiki.getTiddler('binary')),false)
 assert.equal(markdown.isText(wiki.getTiddler('Portable note')),true)
 
 fs.writeFileSync(path.join(cache,'portable-note.md'),single)
+
+// Multi-backend disk incremental reconciliation tests (Dopame OS per-window sandboxed backends)
+const diskSync=$tw.modules.execute('$:/plugins/dopame/acde-compat/disk-sync.js')
+const syncDir=path.join(cache,'disk-sync-test')
+const syncTiddlersDir=path.join(syncDir,'tiddlers')
+fs.rmSync(syncDir,{recursive:true,force:true})
+fs.mkdirSync(syncTiddlersDir,{recursive:true})
+const syncWiki=new $tw.Wiki()
+const syncBoot={files:{},excludeRegExp:$tw.boot.excludeRegExp}
+const reconcile=diskSync.createReconciler(syncWiki,syncBoot,syncDir)
+
+// 1. External .tid creation
+const notePath=path.join(syncTiddlersDir,'SharedNote.tid')
+fs.writeFileSync(notePath,'created: 20261206120000000\nmodified: 20261206120000000\ntags: sync\ntitle: SharedNote\ntype: text/vnd.tiddlywiki\n\nInitial from Backend A')
+const r1=reconcile(true)
+assert.equal(r1.updated,1)
+assert.equal(syncWiki.getTiddlerText('SharedNote'),'Initial from Backend A')
+assert.equal(syncBoot.files.SharedNote.filepath,notePath)
+const cc1=syncWiki.getChangeCount('SharedNote')
+
+// 2. Identical content rewrite (mtime change only) must NOT bump changeCount
+const futureTime=new Date(Date.now()+2000)
+fs.utimesSync(notePath,futureTime,futureTime)
+const r2=reconcile(true)
+assert.equal(r2.updated,0)
+assert.equal(syncWiki.getChangeCount('SharedNote'),cc1)
+
+// 3. External .tid modification must update wiki and bump changeCount
+fs.writeFileSync(notePath,'created: 20261206120000000\nmodified: 20261206120500000\ntags: sync edited\ntitle: SharedNote\ntype: text/vnd.tiddlywiki\n\nUpdated from Backend A')
+const futureTime2=new Date(Date.now()+4000)
+fs.utimesSync(notePath,futureTime2,futureTime2)
+const r3=reconcile(true)
+assert.equal(r3.updated,1)
+assert.equal(syncWiki.getTiddlerText('SharedNote'),'Updated from Backend A')
+assert(syncWiki.getChangeCount('SharedNote')>cc1)
+
+// 4. External binary image + .meta creation
+const imgPath=path.join(syncTiddlersDir,'pixel.png')
+fs.writeFileSync(imgPath,Buffer.from(samplePngB64,'base64'))
+fs.writeFileSync(imgPath+'.meta','title: pixel.png\ntype: image/png\ntags: media\n')
+const r4=reconcile(true)
+assert.equal(r4.updated,1)
+const imgTid=syncWiki.getTiddler('pixel.png')
+assert(imgTid && imgTid.fields.type==='image/png' && imgTid.fields.text===samplePngB64)
+assert.equal(syncBoot.files['pixel.png'].hasMetaFile,true)
+
+// 5. External deletion removes tiddler from wiki and boot.files
+fs.rmSync(notePath)
+fs.rmSync(imgPath)
+fs.rmSync(imgPath+'.meta')
+const r5=reconcile(true)
+assert.equal(r5.deleted,2)
+assert.equal(syncWiki.tiddlerExists('SharedNote'),false)
+assert.equal(syncWiki.tiddlerExists('pixel.png'),false)
+assert.equal(syncBoot.files.SharedNote,undefined)
+assert.equal(syncBoot.files['pixel.png'],undefined)
+
+// 6. Busy local syncer guard must skip reconciliation
+const prevSyncer=$tw.syncer
+$tw.syncer={isDirty:()=>true,numTasksInProgress:0,tiddlerInfo:{}}
+try {
+  const r6=reconcile(true)
+  assert.equal(r6.skipped,'busy')
+} finally {
+  $tw.syncer=prevSyncer
+}
+
 fs.writeFileSync(path.join(cache,'results.json'),JSON.stringify({
   tables:true,inlineFormats:true,images:true,nestedLists:true,definitionLists:true,
   blockquotesWithCite:true,entitiesAndCamelCase:true,intrawordUnderscoreClean:true,
-  systemDraftBinaryExcluded:true
+  systemDraftBinaryExcluded:true,multiBackendDiskSync:true
 },null,2))
-console.log('PASS Markdown full WikiText conversion (tables, inline styles, images, nested/definition lists, cite blockquotes, entities, escaping) and export filtering')
+console.log('PASS Markdown full WikiText conversion and multi-backend disk incremental sync')

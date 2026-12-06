@@ -281,14 +281,15 @@ function refreshCardHistoryButtons() {
 
 // Calibrate mouse-click caret placement for libacde (OS-BUG-06 workaround).
 const TEXT_INPUT_TYPES = new Set(['','text','search','url','tel','email'])
+const MAX_CARET_MIRROR_LENGTH = 20000
 let caretMirror = null
 let pointerDrag = null
 let selectionGen = 0
 
 function isEditableTextControl(node) {
   if (!node || node.disabled) return false
-  if (node.tagName === 'TEXTAREA') return true
-  if (node.tagName === 'INPUT') return TEXT_INPUT_TYPES.has((node.type || '').toLowerCase())
+  if (node.tagName === 'TEXTAREA') return (node.value || '').length <= MAX_CARET_MIRROR_LENGTH
+  if (node.tagName === 'INPUT') return TEXT_INPUT_TYPES.has((node.type || '').toLowerCase()) && (node.value || '').length <= MAX_CARET_MIRROR_LENGTH
   return false
 }
 
@@ -315,6 +316,7 @@ function caretIndexFromPoint(el, clientX, clientY) {
   const val = el.value || ''
   const len = val.length
   if (!len) return 0
+  if (len > MAX_CARET_MIRROR_LENGTH) return len
   const cs = getComputedStyle(el)
   const rect = el.getBoundingClientRect()
   const bLeft = parseFloat(cs.borderLeftWidth) || 0
@@ -718,7 +720,7 @@ document.addEventListener('click', event => {
   const button = event.target.closest?.('[data-dopame]')
   if (button) {
     const operation = {sync: async () => {await syncNow(); status('Sync requested')},
-      window: async () => {const result = await open('tiddlywiki', undefined, {newWindow:true}); status('New window opened'); console.info('New window result', JSON.stringify(result))},
+      window: async () => {const result = await open('tiddlywiki', null, {newWindow:true}); status('New window opened'); console.info('New window result', JSON.stringify(result))},
       stats: statsPanel,
       'quick-open': quickOpen,
       language: toggleLanguage}[button.dataset.dopame]

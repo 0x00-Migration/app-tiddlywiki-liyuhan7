@@ -15,8 +15,8 @@
   - 正文编辑器改为页内直接渲染 `<textarea>`，避免 `libacde` 同步写入新建 `iframe` 文档报错；
   - 标签胶囊语义化为原生 `<button>`，标签下拉补充 `User tags / System tags` 分组，侧栏主标签条与编辑区表单行统一使用 Flex 布局修正命中区域与基线偏移；
   - 针对 `libacde` 中 `<input>`/`<textarea>` 鼠标点击光标跳至末尾的问题，在桥接层补充指针坐标到字符索引的光标校准（支持单行/多行/中英文点击、拖选与双击选词）。
-- **多窗口同步与中英文联动**（[03-fast-sync-and-refresh.patch](patches/03-fast-sync-and-refresh.patch)、[07-server-getting-started-zh.patch](patches/07-server-getting-started-zh.patch)、[server.js](server.js)、[public/dopame-bridge.js](public/dopame-bridge.js)）：
-  - 多窗口同步轮询缩短至 3 秒，结合跨窗口 `storage` 通知、窗口激活刷新与云同步按钮一键拉取；
+- **多窗口同步与中英文联动**（[03-fast-sync-and-refresh.patch](patches/03-fast-sync-and-refresh.patch)、[07-server-getting-started-zh.patch](patches/07-server-getting-started-zh.patch)、[disk-sync.js](tiddlywiki/plugins/dopame/acde-compat/disk-sync.js)、[server.js](server.js)、[public/dopame-bridge.js](public/dopame-bridge.js)）：
+  - 多窗口同步轮询缩短至 3 秒，结合跨窗口 `storage` 通知、窗口激活刷新与云同步按钮一键拉取，并在服务端增加 `$ACDE_APP_DATA/tiddlers/` 磁盘增量对账以兼容完整 Dopame OS 多窗口独立沙箱后端进程架构；
   - 内置官方简体中文包（默认英文，沿用 `$:/language` 持久化），将中文开始页对齐服务器版结构，并使窗口标题、顶部站点标题/副标题（`My TiddlyWiki` ↔ `我的 TiddlyWiki`）及默认 `GettingStarted` 正文随语言实时联动。
 - **桌面集成插件与扩展能力**（[tiddlywiki/plugins/dopame/acde-compat/](tiddlywiki/plugins/dopame/acde-compat/)、[public/dopame-bridge.js](public/dopame-bridge.js)）：
   - 注入侧栏 5 按钮快捷工具条（同步、新窗口、快速跳转、统计与备份、中英文切换）并接管外链至 `acde:open`；
