@@ -79,18 +79,22 @@
   - 页内确认弹窗与统计备份面板均采用 `role="dialog"`、`aria-modal="true"` 及明确按钮名（`Confirm delete`、`Cancel`、`Close`、`Export JSON backup`）。
   - Markdown 范围选择器为 `combobox "Markdown export scope / Markdown 导出范围"`，保存按钮和 Quick open 命令均为 `Export Markdown (.md) / 导出 Markdown`；成功、失败与取消均有双语状态提示。统计面板支持焦点循环、Escape 关闭和焦点恢复。
   - 语言按钮在英文模式下的名称为 `Switch to Simplified Chinese`（可见文字 `中文`），中文模式下为 `切换为英文`（可见文字 `English`）。英文模式沿用原有全部英文无障碍名称；中文模式提供 `搜索条目`、`条目标题`、`条目正文`、`添加标签` 及对应中文工具按钮名称。
-- **总管能调用**（在 [acde.config.jsonc](acde.config.jsonc) 声明并由 [public/dopame-bridge.js](public/dopame-bridge.js) 通过 `acde:actions` 注册，需支持 `acde:actions` 的运行时如 `acdev 1.2.3`；仅操作非 `$:/` 普通条目，写操作等待服务端落盘完成后返回）：
-  - `list_tiddlers`：列出普通条目（可选 `tag`、`limit`）。
-  - `get_tiddler`：按精确 `title` 读取条目正文、标签与字段。
-  - `save_tiddler`：新建或更新条目并持久化（`title`，可选 `text`、`tags`、`type`、`openInStory`）。
-  - `delete_tiddler`：按精确 `title` 删除条目与磁盘文件并更新页面。
-  - `search_tiddlers`：按 `query` 搜索标题、正文与标签（可选 `tag`、`limit`）。
+- **总管能调用**（在 [acde.config.jsonc](acde.config.jsonc) 声明并由 [public/dopame-bridge.js](public/dopame-bridge.js) 通过 `acde:actions` 注册，仅操作非 `$:/` 普通条目，写操作等待服务端落盘完成后返回；每个动作对应的核心任务、测试数据与预期结果如下）：
+
+| 动作名称 | 风险标注 | 对应核心任务 | 测试数据（JSON 参数） | 预期结果 |
+| :--- | :--- | :--- | :--- | :--- |
+| `save_tiddler` | `readOnly: false`, `destructive: false` | 核心 2（新建/编辑含标签条目并落盘）+ 核心 3（多窗口同步） | `{"title":"桌面笔记","text":"正文关键词 desk-sync-demo","tags":["Dopame"]}` | 返回 `ok: true`、`output: { title: "桌面笔记", created: true, synced: true }`；`$ACDE_APP_DATA/tiddlers/` 落盘对应 `.tid`，另一窗口同步可见且重启后保留；同标题再次调用更新正文并返回 `created: false` |
+| `list_tiddlers` | `readOnly: true`, `toolRisk: "readOnly"` | 核心 1（服务器条目列表）+ 核心 5（按标签筛选） | `{"tag":"Dopame","limit":50}` | 返回 `ok: true`、`output.total >= 1` 及 `output.tiddlers` 数组（包含 `桌面笔记` 与 `tags: ["Dopame"]`，自动排除 `$:/` 系统条目） |
+| `get_tiddler` | `readOnly: true`, `toolRisk: "readOnly"` | 核心 2 / 核心 5（精确读取条目正文与字段） | `{"title":"桌面笔记"}` | 返回 `ok: true` 及完整条目字段（`title: "桌面笔记"`、`text` 含 `desk-sync-demo`、`tags: ["Dopame"]`、`type`、`created`、`modified`） |
+| `search_tiddlers` | `readOnly: true`, `toolRisk: "readOnly"` | 核心 5（按正文关键词与标签全文检索） | `{"query":"desk-sync-demo","tag":"Dopame"}` | 返回 `ok: true`、`output.total >= 1` 及命中的 `output.results`（标题不含 `desk-sync-demo` 时仍可按正文命中 `桌面笔记`） |
+| `delete_tiddler` | `readOnly: false`, `destructive: true`, `toolRisk: "destructive"` | 核心 2（删除条目与磁盘文件，触发系统审批）+ 核心 3（多窗口同步删除） | `{"title":"桌面笔记"}` | 经系统确认框批准后返回 `ok: true`、`output: { title: "桌面笔记", deleted: true, synced: true }`；页面移除该条目，`$ACDE_APP_DATA/tiddlers/` 对应 `.tid` 删除且另一窗口同步移除 |
+
   - 调用示例：
     ```sh
-    echo '{"title":"桌面笔记","text":"正文关键词","tags":["Dopame"]}' | acdev action tiddlywiki save_tiddler -
-    echo '{"tag":"Dopame"}' | acdev action tiddlywiki list_tiddlers -
+    echo '{"title":"桌面笔记","text":"正文关键词 desk-sync-demo","tags":["Dopame"]}' | acdev action tiddlywiki save_tiddler -
+    echo '{"tag":"Dopame","limit":50}' | acdev action tiddlywiki list_tiddlers -
     echo '{"title":"桌面笔记"}' | acdev action tiddlywiki get_tiddler -
-    echo '{"query":"正文关键词"}' | acdev action tiddlywiki search_tiddlers -
+    echo '{"query":"desk-sync-demo","tag":"Dopame"}' | acdev action tiddlywiki search_tiddlers -
     echo '{"title":"桌面笔记"}' | acdev action tiddlywiki delete_tiddler -
     ```
 
